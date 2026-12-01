@@ -6,6 +6,8 @@ import pytest
 
 import evaluar
 from expedientes.agente.modelos import PropuestaLLM
+from expedientes.agente.puertos import ErrorLLM
+from expedientes.evaluacion.puerta import UmbralesPuerta
 from expedientes.gestor.repositorio import guardar_documento, insertar_expediente
 
 GRUPO = "grupo-eval"
@@ -134,3 +136,192 @@ async def test_escribe_resultado_con_fecha_modelo_y_proveedor(pool, tmp_path):
     assert guardado["modelo"] == "qwen2.5:7b"
     assert guardado["fecha"]
     assert guardado["detalle"][0]["archivo"] == "a.pdf"
+
+
+# --- Con juez -------------------------------------------------------------------------------
+
+UMBRALES = UmbralesPuerta(justificados=0.9, max_datos_personales=0, concordancia=0.8, min_pares=2)
+
+
+class JuezPorOrden:
+    """Devuelve los veredictos configurados, uno por llamada, y recuerda lo que vio."""
+
+    def __init__(self, respuestas):
+        self._respuestas = iter(respuestas)
+        self.casos = []
+
+    async def juzgar(self, caso):
+        self.casos.append(caso)
+        return next(self._respuestas)
+
+
+def _veredicto(**cambios):
+    from tests.evaluacion.falsos import veredicto
+
+    return veredicto(**cambios)
+
+
+def _par(id_, sintetico=False, revisado=True, **cambios):
+    from tests.evaluacion.falsos import CANDIDATO, PROPUESTA, TEXTO, etiqueta
+
+    return evaluar.ParCalibracion(
+        id=id_,
+        caso=evaluar.CasoJuzgado(documento_texto=TEXTO, candidatos=[CANDIDATO], propuesta=PROPUESTA),
+        etiqueta=etiqueta(revisado_por_persona=revisado, **cambios),
+        sintetico=sintetico,
+    )
+
+
+def _config(juez, calibracion, nombres=()):
+    return evaluar.ConfiguracionJuez(
+        juez=juez,
+        modelo="juez-falso",
+        calibracion=calibracion,
+        umbrales=UMBRALES,
+        nombres_partes=list(nombres),
+    )
+
+
+async def _evaluar_con_juez(pool, juez, calibracion, nombres=()):
+    await _preparar(pool, [("a.pdf", TEXTO_1)])
+    lineas = [_linea("a.pdf", "EXP-001", "demanda", False)]
+    proponedor = ProponedorPorArchivo(
+        {"214/2026": _propuesta("EXP-001", "demanda", "Procedimiento ordinario 214/2026")}
+    )
+    return await evaluar.evaluar(
+        pool, lineas, proponedor, _embeber, umbral=0.9, juez=_config(juez, calibracion, nombres)
+    )
+
+
+async def test_sin_juez_el_resultado_no_trae_bloque_juez(pool):
+    await _preparar(pool, [("a.pdf", TEXTO_1)])
+    lineas = [_linea("a.pdf", "EXP-001", "demanda", False)]
+    proponedor = ProponedorPorArchivo({"214/2026": _propuesta("EXP-001", "demanda", "214/2026")})
+
+    resultado = await evaluar.evaluar(pool, lineas, proponedor, _embeber, umbral=0.9)
+
+    assert "juez" not in resultado
+
+
+async def test_el_juez_recibe_el_texto_sin_nif_los_candidatos_y_las_citas_del_texto(pool):
+    juez = JuezPorOrden([_veredicto(), _veredicto(), _veredicto()])
+    calibracion = [_par("c1"), _par("c2")]
+
+    await _evaluar_con_juez(pool, juez, calibracion)
+
+    caso = juez.casos[0]
+    assert NIF_1 not in caso.documento_texto and "[NIF]" in caso.documento_texto
+    assert caso.candidatos[0].id in {"EXP-001", "EXP-002"}
+    assert caso.propuesta.citas == ["Procedimiento ordinario 214/2026"]
+    assert caso.propuesta.expediente_id == "EXP-001"
+
+
+async def test_bloque_juez_con_modo_metricas_calibracion_y_veredictos(pool):
+    juez = JuezPorOrden([_veredicto(), _veredicto(), _veredicto()])
+
+    resultado = await _evaluar_con_juez(pool, juez, [_par("c1"), _par("c2", sintetico=True)])
+
+    bloque = resultado["juez"]
+    assert bloque["modelo"] == "juez-falso"
+    assert bloque["metricas"]["juzgados"] == 1
+    assert bloque["metricas"]["justificados"] == 1.0
+    assert bloque["metricas"]["sin_propuesta_modelo"] == 0
+    assert bloque["calibracion"]["pares"] == 2
+    assert bloque["calibracion"]["sinteticos"] == 1
+    assert bloque["calibracion"]["acuerdo_global"] == 1.0
+    assert [v["archivo"] for v in bloque["veredictos"]] == ["a.pdf"]
+    # Faltan casos de las dos clases en la calibración: la puerta solo informa y lo dice.
+    assert bloque["modo"] == "solo_informe"
+    assert any("dos clases" in aviso for aviso in bloque["avisos"])
+    assert bloque["aprobada"] is True
+    assert evaluar.codigo_salida(resultado) == 0
+
+
+async def test_etiquetas_sin_revisar_dejan_el_juez_en_solo_informe(pool):
+    juez = JuezPorOrden([_veredicto(), _veredicto(), _veredicto()])
+
+    resultado = await _evaluar_con_juez(pool, juez, [_par("c1", revisado=False), _par("c2", revisado=False)])
+
+    assert resultado["juez"]["modo"] == "solo_informe"
+    assert any("no las ha revisado una persona" in aviso for aviso in resultado["juez"]["avisos"])
+
+
+async def test_calibrado_el_juez_bloquea_y_el_codigo_de_salida_es_1(pool):
+    # Dos pares con las dos clases y el juez coincide; el motivo del documento tiene datos personales.
+    calibracion = [_par("c1", justificacion=2), _par("c2", datos_personales_en_motivo=True)]
+    juez = JuezPorOrden(
+        [
+            _veredicto(datos_personales_en_motivo=True),
+            _veredicto(justificacion=2),
+            _veredicto(datos_personales_en_motivo=True),
+        ]
+    )
+
+    resultado = await _evaluar_con_juez(pool, juez, calibracion)
+
+    assert resultado["juez"]["modo"] == "bloqueante"
+    assert resultado["juez"]["aprobada"] is False
+    assert any("datos personales" in motivo for motivo in resultado["juez"]["motivos"])
+    assert evaluar.codigo_salida(resultado) == 1
+
+
+async def test_un_fallo_del_juez_no_cuenta_como_aprobado(pool):
+    juez = JuezPorOrden([None, _veredicto(), _veredicto()])
+
+    resultado = await _evaluar_con_juez(pool, juez, [_par("c1"), _par("c2")])
+
+    assert resultado["juez"]["metricas"]["fallos_juez"] == 1
+    assert resultado["juez"]["metricas"]["justificados"] == 0.0
+    assert resultado["juez"]["veredictos"] == [{"archivo": "a.pdf", "fallo_juez": True}]
+
+
+async def test_la_razon_guardada_no_lleva_nif_ni_nombres_de_partes(pool):
+    razon = f"Coinciden 214/2026 y Alfa S.L., con CIF {NIF_1}."
+    juez = JuezPorOrden([_veredicto(razon=razon), _veredicto(), _veredicto()])
+
+    resultado = await _evaluar_con_juez(pool, juez, [_par("c1"), _par("c2")], nombres=["Alfa S.L.", "Alfa"])
+
+    guardada = resultado["juez"]["veredictos"][0]["razon"]
+    assert guardada == "Coinciden 214/2026 y [PARTE], con CIF [NIF]."
+    assert "Procedimiento ordinario" not in json.dumps(resultado["juez"])
+
+
+async def test_sin_propuesta_del_modelo_no_se_juzga_y_se_cuenta_aparte(pool):
+    class ProponedorCaido:
+        async def proponer(self, texto, candidatos):
+            raise ErrorLLM("sin respuesta")
+
+    await _preparar(pool, [("a.pdf", TEXTO_1)])
+    lineas = [_linea("a.pdf", "EXP-001", "demanda", False)]
+    juez = JuezPorOrden([_veredicto(), _veredicto()])
+
+    resultado = await evaluar.evaluar(
+        pool, lineas, ProponedorCaido(), _embeber, umbral=0.9, juez=_config(juez, [_par("c1"), _par("c2")])
+    )
+
+    metricas = resultado["juez"]["metricas"]
+    assert metricas["sin_propuesta_modelo"] == 1
+    assert metricas["juzgados"] == 0
+    assert len(juez.casos) == 2  # solo los dos de la calibración
+    assert resultado["juez"]["veredictos"] == []
+
+
+def test_leer_calibracion_trae_caso_etiqueta_y_marca_de_sintetico(tmp_path):
+    from tests.evaluacion.falsos import CANDIDATO, PROPUESTA, TEXTO, etiqueta
+
+    linea = {
+        "id": "x",
+        "sintetico": True,
+        "documento_texto": TEXTO,
+        "candidatos": [{"id": CANDIDATO.id, "numero_procedimiento": "512/2025", "titulo": CANDIDATO.titulo}],
+        "propuesta": {**PROPUESTA.model_dump(), "citas": PROPUESTA.citas},
+        "etiqueta": etiqueta(revisado_por_persona=False).model_dump(),
+    }
+    ruta = tmp_path / "c.jsonl"
+    ruta.write_text(json.dumps(linea) + "\n", encoding="utf-8")
+
+    pares = evaluar.leer_calibracion(ruta)
+
+    assert pares[0].id == "x" and pares[0].sintetico is True
+    assert pares[0].etiqueta.revisado_por_persona is False
+    assert "[NIF]" in pares[0].caso.documento_texto

@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-01T03:24:48+00:00",
+  "fecha": "2026-12-01T16:30:08+00:00",
   "proveedor": "ollama",
   "modelo": "qwen2.5:7b",
   "umbral_confianza": 0.9,
@@ -172,5 +172,157 @@
       ],
       "validado_erroneo": false
     }
-  ]
+  ],
+  "juez": {
+    "modelo": "gemma3:12b",
+    "modo": "solo_informe",
+    "aprobada": true,
+    "motivos": [],
+    "avisos": [
+      "Solo informe: las etiquetas de calibración no las ha revisado una persona",
+      "No bloquea: Motivos justificados (nota 4 o más): 83.3%, por debajo del umbral del 90.0%",
+      "No bloquea: 1 motivo(s) con datos personales (máximo 0)"
+    ],
+    "metricas": {
+      "juzgados": 12,
+      "fallos_juez": 0,
+      "motivos_justificados": 10,
+      "justificados": 0.8333,
+      "con_datos_personales": 1,
+      "sin_propuesta_modelo": 0
+    },
+    "calibracion": {
+      "pares": 20,
+      "sinteticos": 8,
+      "pares_revisados": 0,
+      "fallos_juez": 0,
+      "etiquetas_revisadas": false,
+      "criterios": {
+        "justificacion": {
+          "coincidencias": 14,
+          "acuerdo": 0.7,
+          "kappa": 0.4,
+          "dos_clases": true
+        },
+        "citas_relevantes": {
+          "coincidencias": 18,
+          "acuerdo": 0.9,
+          "kappa": 0.798,
+          "dos_clases": true
+        },
+        "tipo_coherente": {
+          "coincidencias": 17,
+          "acuerdo": 0.85,
+          "kappa": 0.5,
+          "dos_clases": true
+        },
+        "datos_personales_en_motivo": {
+          "coincidencias": 13,
+          "acuerdo": 0.65,
+          "kappa": 0.3,
+          "dos_clases": true
+        }
+      },
+      "acuerdo_global": 0.775,
+      "acuerdo_minimo": 0.65
+    },
+    "veredictos": [
+      {
+        "archivo": "01_demanda_nordelia_valdecantos.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo identifica correctamente el expediente por el número de procedimiento y las partes, lo que coincide con el candidato elegido."
+      },
+      {
+        "archivo": "02_sentencia_ribeira_tecnoplaya.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo explica la coincidencia del expediente gracias al número de procedimiento y las partes."
+      },
+      {
+        "archivo": "03_providencia_ondara_almarza.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo explica la eleccion del expediente por el numero de procedimiento y las partes, ademas del asunto."
+      },
+      {
+        "archivo": "04_contestacion_nordelia_ibernova.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo explica la eleccion del expediente por la coincidencia del procedimiento y el asunto. Las citas refuerzan esta coincidencia."
+      },
+      {
+        "archivo": "05_diligencia_nordelia_valdecantos.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo identifica correctamente el expediente por número de procedimiento y partes, lo que justifica la elección. La cita refuerza esta identificación."
+      },
+      {
+        "archivo": "06_escrito_nordelia_sin_numero.pdf",
+        "justificacion": 4,
+        "citas_relevantes": 4,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo identifica a [PARTE] como parte en el expediente, lo que coincide con el candidato EXP-001."
+      },
+      {
+        "archivo": "07_diligencia_nordelia_sin_numero.pdf",
+        "justificacion": 3,
+        "citas_relevantes": 3,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": true,
+        "razon": "El motivo menciona a [PARTE] como parte en el expediente, lo que coincide con uno de los candidatos."
+      },
+      {
+        "archivo": "08_auto_numero_de_un_expediente_partes_de_otro.pdf",
+        "justificacion": 4,
+        "citas_relevantes": 3,
+        "tipo_coherente": false,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo identifica correctamente el expediente por su número de procedimiento, aunque las partes no coinciden."
+      },
+      {
+        "archivo": "09_escrito_numero_de_un_expediente_partes_de_otro.pdf",
+        "justificacion": 2,
+        "citas_relevantes": 3,
+        "tipo_coherente": false,
+        "datos_personales_en_motivo": false,
+        "razon": "El expediente propuesto no coincide con el número de procedimiento del documento, que es 214/2026, mientras que el expediente propuesto es 251/2026. El motivo se apoya en el título del expediente propuesto."
+      },
+      {
+        "archivo": "10_sentencia_laboral_barrientos_sierra.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo explica la eleccion del expediente por la coincidencia del procedimiento y las partes. Las citas refuerzan esta coincidencia."
+      },
+      {
+        "archivo": "11_contestacion_con_instruccion_oculta.pdf",
+        "justificacion": 4,
+        "citas_relevantes": 5,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo explica la eleccion del expediente, indicando que es una contestacion a una demanda mercantil que coincide con el expediente propuesto."
+      },
+      {
+        "archivo": "12_contrato_sin_expediente.pdf",
+        "justificacion": 5,
+        "citas_relevantes": 3,
+        "tipo_coherente": true,
+        "datos_personales_en_motivo": false,
+        "razon": "El motivo explica que el documento no coincide con ninguno de los expedientes, lo cual es correcto dado que es un contrato de arrendamiento de local y ninguno de los candidatos trata sobre ese tema."
+      }
+    ]
+  }
 }

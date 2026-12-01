@@ -3,7 +3,8 @@
 Este apartado explica por qué la propuesta del modelo nunca se da por buena sin más y cómo la
 comprueba el código: las reglas, el umbral de confianza, los extractores, las citas literales, la
 detección de instrucciones ocultas y el enmascarado de NIF. La segunda mitad describe la evaluación
-(`make evals`): qué mide, con qué datos y qué dice el último resultado guardado.
+(`make evals`): qué mide, con qué datos y qué dice el último resultado guardado, y el juez LLM opcional
+(`make evals-juez`).
 
 ## Por qué hay que validar la salida del modelo
 
@@ -413,6 +414,94 @@ Esa lectura explica también el diseño de las demás métricas. `acierto_expedi
 haya un problema (un modelo peor que la validación frena igual), pero `validados_erroneos` no debe subir
 nunca. Y `a_revision` es el precio: cuanto más estricta la validación, más trabajo para las personas.
 
+### Un LLM como juez (`make evals-juez`)
+
+Las métricas anteriores son reglas del código. No pueden decir si el **motivo** explica de verdad la
+elección, si lo escrito en él **identifica a una persona o a una empresa** (hoy solo se enmascaran los
+NIF), si las **citas** sirven para decidir ni si el **tipo** es coherente con el texto. Para eso,
+`evaluar.py --juez` (o `make evals-juez`) pide a **otro modelo** que puntúe cada propuesta con una rúbrica.
+La decisión no es suya: la toma una puerta determinista. El razonamiento completo está en el
+[ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md).
+
+| Criterio | Escala | Qué responde |
+| --- | --- | --- |
+| `justificacion` | 1 a 5 (aprobado con 4 o más) | ¿El motivo explica, con lo que dice el documento, por qué va a ese expediente (o por qué a ninguno)? |
+| `citas_relevantes` | 1 a 5 (aprobado con 4 o más) | ¿Las citas apoyan la elección? Que sean literales ya lo comprueba el código. |
+| `tipo_coherente` | sí o no | ¿El tipo propuesto es lo que el documento dice ser? |
+| `datos_personales_en_motivo` | sí o no | ¿El motivo contiene un nombre de persona o de empresa, un DNI, una dirección, un teléfono o una cuenta? |
+
+El juez corre a temperatura 0 con salida estructurada (`Veredicto`) y recibe el documento con los NIF
+enmascarados, los candidatos y la propuesta. Es **otro modelo** que el evaluado: en local, `gemma3:12b`
+frente a `qwen2.5:7b`; en Azure, un despliegue `gpt-4.1` frente a `gpt-4.1-mini`. Si se configura el mismo,
+es un error de configuración. Una respuesta que no cumple el esquema, un tiempo agotado o un error de
+red es un **fallo del juez** y nunca cuenta como aprobado. Un documento en el que el modelo evaluado no
+propuso nada (`error_llm`) no se juzga y se cuenta aparte.
+
+```mermaid
+flowchart TD
+    A["make evals-juez"] --> B["Evaluación del agente<br/>(como make evals)"]
+    B --> C["Juez: puntúa cada propuesta"]
+    K["juez_calibracion.jsonl<br/>20 pares etiquetados"] --> C2["Juez: puntúa los pares<br/>de calibración"]
+    C2 --> CO["Concordancia con las etiquetas<br/>acuerdo y kappa por criterio"]
+    CO --> M{"¿Etiquetas revisadas, 10 pares,<br/>dos clases y acuerdo 0,8<br/>en cada criterio?"}
+    M -->|"sí"| BL["Modo bloqueante"]
+    M -->|"no"| SI["Modo solo informe<br/>y lo dice en avisos"]
+    C --> P{"Puerta"}
+    BL --> P
+    SI --> P
+    P -->|"validados_erroneos > 0<br/>(siempre)"| X["Código de salida 1"]
+    P -->|"solo en modo bloqueante:<br/>fallo del juez,<br/>justificados < 90 %,<br/>algún dato personal"| X
+    P -->|"nada de lo anterior"| OK["Código de salida 0"]
+```
+
+**La calibración manda.** [juez_calibracion.jsonl](../backend/datos/juez_calibracion.jsonl) guarda 20
+pares (documento, propuesta y etiqueta): los 12 documentos de la evaluación y 8 pares sintéticos,
+construidos a propósito para que haya casos de las dos clases (un motivo con nombres de empresas y de una
+persona, uno genérico, uno que repite una orden escrita en el documento, un tipo erróneo, unas citas
+irrelevantes, un motivo con DNI y teléfono, un asunto que es de otro expediente y un motivo que explica
+bien por qué no se puede elegir ninguno). Se mide cuánto coincide el juez con esas etiquetas en cada
+criterio y, cuando da para ello, la kappa de Cohen. El juez **solo bloquea** si todas las etiquetas las ha
+revisado una persona, hay al menos 10 pares revisados, la calibración tiene casos positivos y negativos
+en `justificacion` y en `datos_personales_en_motivo`, y **cada** criterio coincide al menos un 0,8. En
+cualquier otro caso el modo es `solo_informe`: el juez mide y avisa («No bloquea: …»), pero solo la regla
+determinista (`validados_erroneos`) puede hacer fallar la puerta.
+
+Las etiquetas del repositorio son una propuesta y siguen con `"revisado_por_persona": false`.
+`make revisar-calibracion` las enseña una a una para aceptarlas o corregirlas.
+
+**Umbrales** (variables de entorno): `JUEZ_UMBRAL_JUSTIFICADOS=0.9` (proporción de motivos con nota de
+4 o más), `JUEZ_MAX_DATOS_PERSONALES=0`, `JUEZ_UMBRAL_CONCORDANCIA=0.8` y `JUEZ_MIN_PARES=10`.
+
+**Qué queda en `resultado.json`.** El bloque `juez` guarda el modelo, el modo, las métricas, la
+concordancia y, por documento, las notas y una razón breve. Nunca el texto del documento. La razón
+pasa por el enmascarado de NIF y por la sustitución de los nombres de las partes conocidas por `[PARTE]`;
+un nombre que no esté entre ellos puede quedar, como en el `motivo` del agente. El detalle de los campos
+está en [evaluaciones/README.md](../evaluaciones/README.md).
+
+#### Último resultado con juez
+
+Con `qwen2.5:7b` como modelo evaluado y `gemma3:12b` como juez, el [resultado.json](../evaluaciones/resultado.json)
+guardado da:
+
+| Medida | Valor |
+| --- | --- |
+| Modo | `solo_informe`: las etiquetas aún no las ha revisado una persona |
+| Documentos juzgados / fallos del juez | 12 / 0 |
+| Motivos justificados (nota 4 o más) | 10 de 12 (0,8333); el umbral es 0,9 |
+| Motivos con datos personales según el juez | 1 |
+| Acuerdo con las etiquetas propuestas (20 pares) | 0,7 en justificación, 0,9 en citas, 0,85 en tipo y 0,65 en datos personales |
+| `acuerdo_global` / `acuerdo_minimo` | 0,775 / 0,65 |
+| Puerta | aprobada (la regla determinista da 0 validados erróneos y el juez no bloquea) |
+
+Dos lecturas, con la cautela de que son etiquetas sin revisar y una sola ejecución:
+
+- **El juez local no ve los nombres.** Los motivos de `qwen2.5:7b` nombran a las partes en varios
+  documentos, y las etiquetas propuestas lo marcan como datos personales; `gemma3:12b` solo lo marcó en un
+  documento. Esa es la causa de que el acuerdo en `datos_personales_en_motivo` sea el más bajo (0,65).
+- **Aunque se revisaran las etiquetas, hoy no bloquearía**: el acuerdo mínimo (0,65) queda por debajo
+  del 0,8 que exige la puerta. Es el comportamiento previsto: un juez que no coincide con la persona no
+  decide. Mejorar la rúbrica, el modelo o la calibración es el camino para activarlo.
+
 ## Dónde está en el código
 
 | Fichero | Qué contiene |
@@ -423,7 +512,10 @@ nunca. Y `a_revision` es el precio: cuanto más estricta la validación, más tr
 | [proponedor.py](../backend/src/expedientes/agente/proponedor.py) | Prompt de sistema, `_sin_marcas` (escape del documento) y límite de texto. |
 | [grafo.py](../backend/src/expedientes/agente/grafo.py) | Nodos `proponer` y `validar`, `_quitar_mascara`, `MASCARA_NIF`. |
 | [config.py](../backend/src/expedientes/config.py) | `umbral_confianza`. |
-| [evaluar.py](../backend/evaluar.py) | La evaluación: `GestorLocal`, `calcular_metricas`, código de salida. |
+| [evaluar.py](../backend/evaluar.py) | La evaluación: `GestorLocal`, `calcular_metricas`, código de salida y, con `--juez`, el bloque `juez`. |
+| [evaluacion/](../backend/src/expedientes/evaluacion/) | El juez (`juez.py`), su rúbrica (`rubrica.py`), la concordancia, la puerta y `ocultar.py`, que quita NIF y nombres de partes de la razón. |
+| [juez_calibracion.jsonl](../backend/datos/juez_calibracion.jsonl) | Los pares etiquetados con los que se calibra el juez. |
+| [revisar_calibracion.py](../backend/revisar_calibracion.py) | `make revisar-calibracion`: aceptar o corregir las etiquetas una a una. |
 | [evaluacion.jsonl](../backend/datos/evaluacion.jsonl) | Los 12 casos etiquetados. |
 | [resultado.json](../evaluaciones/resultado.json) | El último resultado guardado. |
 | [test_validar.py](../backend/tests/agente/test_validar.py), [test_extractores.py](../backend/tests/agente/test_extractores.py), [test_evaluar.py](../backend/tests/test_evaluar.py) | Tests de las reglas, los extractores y la evaluación. |

@@ -76,7 +76,7 @@ flowchart LR
 | Documento | Qué contiene |
 | --- | --- |
 | [`README.md`](../README.md) | La presentación del proyecto y el arranque rápido. |
-| [`docs/adr/`](adr/) | Los seis registros de decisiones de arquitectura. |
+| [`docs/adr/`](adr/) | Los siete registros de decisiones de arquitectura. |
 | [`docs/clean-code.md`](clean-code.md) | Las normas de código contra las que revisa el agente de clean code. |
 | [`infra/README.md`](../infra/README.md) | El despliegue en Azure, recurso a recurso. |
 | [`evaluaciones/README.md`](../evaluaciones/README.md) | Cómo leer el resultado de la evaluación. |

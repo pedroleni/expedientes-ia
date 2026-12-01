@@ -1,4 +1,4 @@
-.PHONY: arrancar arrancar-ts parar tests tests-ts datos evals entra entra-borrar calidad
+.PHONY: arrancar arrancar-ts parar tests tests-ts datos evals evals-juez revisar-calibracion entra entra-borrar calidad
 
 arrancar:
 	docker compose up -d --build
@@ -40,6 +40,16 @@ EVAL_ENTORNO = DATABASE_URL=postgresql://expedientes:expedientes@localhost:5433/
 evals:
 	cd backend && $(EVAL_ENTORNO) uv run python -m datos.generar --cargar --subir-como-sistema
 	cd backend && $(EVAL_ENTORNO) uv run python evaluar.py
+
+# Como `evals`, pero con un LLM como juez (MODELO_JUEZ, por defecto gemma3:12b en el mismo Ollama).
+# La puerta decide el código de salida; hasta que alguien revise las etiquetas el juez solo informa.
+evals-juez:
+	cd backend && $(EVAL_ENTORNO) uv run python -m datos.generar --cargar --subir-como-sistema
+	cd backend && $(EVAL_ENTORNO) uv run python evaluar.py --juez
+
+# Enseña una a una las etiquetas de calibración del juez para aceptarlas (s) o corregirlas (n).
+revisar-calibracion:
+	cd backend && uv run python revisar_calibracion.py
 
 entra:
 	bash scripts/entra-crear.sh
