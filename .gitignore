@@ -21,3 +21,4 @@ frontend/dist/
 # Herramientas locales
 .superpowers/
 .DS_Store
+frontend/tsconfig.tsbuildinfo

@@ -1,0 +1,51 @@
+:root {
+  --fondo: #f4f5f7; --papel: #fff; --tinta: #1c2430; --suave: #5b6675; --linea: #d8dce3;
+  --acento: #1f3a5f; --acento-claro: #e6edf6; --peligro: #9b2226; --aviso: #fff3bf;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 17px; color: var(--tinta);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fondo); line-height: 1.5; }
+h1 { font-size: 1.8rem; margin: 0 0 .5rem; }
+h2 { font-size: 1.25rem; margin: 1.5rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
+.cabecera { display: flex; align-items: center; gap: 2rem; padding: .8rem 2rem; background: var(--acento); color: #fff; }
+.cabecera nav { display: flex; gap: 1.2rem; flex: 1; }
+.cabecera a { color: #fff; text-decoration: none; opacity: .85; }
+.cabecera a:hover { opacity: 1; text-decoration: underline; }
+.contenido { max-width: 1100px; margin: 0 auto; padding: 2rem; }
+.entrada { max-width: 420px; margin: 18vh auto; padding: 2.5rem; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; text-align: center; }
+button { font: inherit; padding: .5rem 1rem; border: 1px solid var(--linea); border-radius: 6px; background: var(--papel); color: var(--tinta); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--acento-claro); }
+button:disabled { opacity: .5; cursor: default; }
+button.primario { background: var(--acento); border-color: var(--acento); color: #fff; }
+button.primario:hover:not(:disabled) { background: #2b4d7d; }
+button.peligro { border-color: var(--peligro); color: var(--peligro); }
+.cabecera button { background: transparent; color: #fff; border-color: rgba(255,255,255,.5); }
+.ayuda { color: var(--suave); }
+.error { color: var(--peligro); font-weight: 600; }
+.zona-subida { border: 2px dashed var(--linea); border-radius: 8px; padding: 4rem 1rem; text-align: center; background: var(--papel); }
+.zona-subida.encima { border-color: var(--acento); background: var(--acento-claro); }
+table { width: 100%; border-collapse: collapse; background: var(--papel); border: 1px solid var(--linea); }
+th, td { text-align: left; padding: .6rem .8rem; border-bottom: 1px solid var(--linea); vertical-align: top; }
+th { background: var(--acento-claro); font-size: .9rem; }
+td.valor { word-break: break-all; }
+.estado { display: inline-block; padding: .15rem .7rem; border-radius: 999px; background: var(--acento-claro); font-size: .9rem; font-weight: 600; }
+.estado-archivado { background: #d8f0dd; } .estado-rechazado, .estado-error { background: #f6d9da; }
+.linea-tiempo { list-style: none; margin: 0; padding: 0 0 0 1rem; border-left: 2px solid var(--linea); }
+.paso { position: relative; padding: 0 0 .9rem 1rem; display: flex; flex-direction: column; }
+.paso::before { content: ""; position: absolute; left: -1.45rem; top: .45rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--acento); }
+.paso-error::before, .paso-rechazado::before { background: var(--peligro); }
+.paso-titulo { font-weight: 600; } .paso-meta { color: var(--suave); font-size: .85rem; }
+.tarjeta { margin-top: 1.5rem; padding: 1.5rem; background: var(--papel); border: 1px solid var(--linea); border-left: 4px solid var(--acento); border-radius: 8px; }
+.tarjeta h2 { margin-top: 0; }
+.propuesta { display: grid; grid-template-columns: 11rem 1fr; gap: .4rem 1rem; margin: 0; }
+.propuesta dt { color: var(--suave); } .propuesta dd { margin: 0; } .id { color: var(--suave); }
+.validacion { background: var(--aviso); border-radius: 6px; padding: .5rem 1rem; margin-top: 1rem; }
+.validacion h3 { margin-top: .3rem; } .validacion ul { margin: 0 0 .5rem; padding-left: 1.2rem; }
+.texto-documento { white-space: pre-wrap; font: inherit; background: #fafbfc; border: 1px solid var(--linea); border-radius: 6px; padding: 1rem; max-height: 22rem; overflow: auto; margin: 0; }
+mark.cita { background: #ffe58f; padding: 0 .1rem; }
+.acciones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.5rem; }
+.accion { display: flex; flex-direction: column; gap: .5rem; padding: 1rem; border: 1px solid var(--linea); border-radius: 6px; }
+.accion label { font-size: .9rem; color: var(--suave); }
+select, textarea { font: inherit; padding: .4rem; border: 1px solid var(--linea); border-radius: 6px; width: 100%; }
+@media (max-width: 800px) { .acciones { grid-template-columns: 1fr; } .propuesta { grid-template-columns: 1fr; } }
