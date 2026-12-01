@@ -27,9 +27,10 @@ contrato es de verdad independiente del lenguaje.
 
 ## Otro sistema, en otro repositorio
 
-El gestor en TypeScript vive en su propio repositorio, `expedientes-gestor-ts`, en la carpeta hermana de
-esta (`../expedientes-gestor-ts`). No hay remoto, así que en este apartado sus ficheros se nombran como
-texto, con rutas relativas a la raíz de ese repositorio, y no como enlaces.
+El gestor en TypeScript vive en su propio repositorio,
+[`expedientes-gestor-ts`](https://github.com/pedroleni/expedientes-gestor-ts). Para `make arrancar-ts` y
+`make tests-ts` tiene que estar clonado en la carpeta hermana de esta (`../expedientes-gestor-ts`). En este
+apartado sus ficheros se nombran como texto, con rutas relativas a la raíz de ese repositorio.
 
 La separación sigue la frontera del sistema. El gestor es «el otro sistema» al que la API y el agente
 llaman: tiene su propio lenguaje, sus propias dependencias, su propia imagen, su propia puerta

@@ -144,8 +144,8 @@ otro del laboral) las deja `make entra` en un fichero local fuera del repositori
 
 `make arrancar-ts` levanta la misma pila con el gestor documental en TypeScript en lugar del de Python:
 mismo servicio, puerto 8001 y URL. `make parar` también lo detiene. El gestor TS es un repositorio aparte,
-`expedientes-gestor-ts`, que tiene que estar en la carpeta hermana de esta: `docker-compose.ts.yml`
-construye su imagen desde `../expedientes-gestor-ts`.
+[`expedientes-gestor-ts`](https://github.com/pedroleni/expedientes-gestor-ts), que tiene que estar clonado
+en la carpeta hermana de esta: `docker-compose.ts.yml` construye su imagen desde `../expedientes-gestor-ts`.
 
 ## Calidad
 
