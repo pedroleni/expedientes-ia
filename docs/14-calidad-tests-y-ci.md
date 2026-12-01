@@ -1,10 +1,11 @@
 # 14. Calidad, tests y CI
 
 La calidad se comprueba en cuatro capas: tests automáticos que no usan red real, una puerta local que
-junta lint, formato, tipos y tests, una integración continua en GitHub Actions y la revisión de un agente
-de clean code que deja su veredicto en cada pull request. A ellas se suma la evaluación del agente de
-archivo contra documentos etiquetados. Este apartado describe cada capa y cómo encajan. Las normas que se
-aplican no se copian aquí: están en [clean-code.md](clean-code.md).
+junta lint, formato, tipos y tests del backend, el frontend y el gestor en TypeScript, una integración
+continua en GitHub Actions y la revisión de un agente de clean code que deja su veredicto en cada pull
+request. A ellas se suma la evaluación del agente de archivo contra documentos etiquetados. Este apartado
+describe cada capa y cómo encajan. Las normas que se aplican no se copian aquí: están en
+[clean-code.md](clean-code.md).
 
 ## Mapa de capas
 
@@ -15,7 +16,7 @@ flowchart TD
         P --> Ag["Agente clean-code<br/>veredicto en la PR"]
     end
     subgraph GH["En GitHub Actions"]
-        CI["ci.yml: backend y frontend"]
+        CI["ci.yml: backend, frontend<br/>y gestor TS"]
         Rev["revision-clean-code.yml:<br/>comprueba el veredicto"]
     end
     Ev["Evaluación del agente de archivo<br/>make evals"]
@@ -52,6 +53,7 @@ Los números son funciones de test; pytest las multiplica por los casos de `para
 | `tests/identidad/` | 49 | Validación de JWT de Entra (firma, emisor, audiencia, caducidad, algoritmos) y el proveedor de tokens de aplicación y OBO. | `claves_prueba.py`: RSA y JWKS falsos; el proveedor de tokens se prueba sin llamar a Entra ID. |
 | `tests/` (raíz) | 40 | Worker y cola, arranque concurrente sobre una base nueva, embeddings, proveedor de IA (Ollama o Azure), generación de datos ficticios, evaluación. | `respx` para Ollama y Azure OpenAI; credencial de Azure falsa. |
 | `frontend/src/**/*.test.ts*` | 11 | `pedir()`, política de reintentos y `TarjetaAprobacion` ([Frontend](11-frontend.md)). | `msw` y `fijarObtenerToken`. |
+| `gestor-ts/src/**/*.test.ts` | 12 ficheros | Las mismas áreas que `tests/gestor/` y `tests/identidad/` para el gestor en TypeScript, más la paridad del texto de los PDF con `pypdf` ([El gestor en TypeScript](17-gestor-en-typescript.md)). | `supertest`, el cliente MCP oficial del SDK de TypeScript, un JWKS falso (`pruebas/claves.ts`) y la base `expedientes_test_ts`. |
 
 ### Los dobles que se reutilizan
 
@@ -79,6 +81,11 @@ la misma imagen con pgvector y la misma base.
 
 Es una base real, no un doble: así se prueban de verdad el SQL, `pgvector`, el checkpointer de LangGraph y
 las reservas atómicas.
+
+El gestor en TypeScript usa su propia base, `expedientes_test_ts`, para que sus tests no se pisen con los
+del backend. `00_bases.sql` no la crea: la crea `scripts/base-test-ts.sh` si no existe, y nunca toca la
+base de la demo. Antes de vaciar tablas, `prepararBaseTest` (en `gestor-ts/pruebas/apoyo-db.ts`) comprueba
+que el nombre de la base contiene «test».
 
 ## Tests que protegen las garantías importantes
 
@@ -113,7 +120,8 @@ las reservas atómicas.
 
 En la última ejecución de la puerta pasaron **282 tests de backend** (pytest) y **11 de frontend**
 (vitest). En el backend hay 232 funciones `def test_`: son más tests que funciones porque algunas están
-parametrizadas.
+parametrizadas. El gestor en TypeScript tiene **239 tests** de vitest en 12 ficheros (`it.each` cuenta
+un test por cada PDF de demostración).
 
 ## Configuración de las herramientas
 
@@ -124,6 +132,7 @@ parametrizadas.
 | ESLint | `typescript-eslint` con comprobación de tipos (`recommendedTypeChecked`), `eslint-plugin-react-hooks`; ignora `dist`, `node_modules` y `coverage`. |
 | TypeScript | `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`. |
 | vitest | Entorno `jsdom`, `globals`, fichero de preparación con `jest-dom`. |
+| `gestor-ts` | Su propia configuración: TypeScript `strict` con `noUncheckedIndexedAccess`, ESLint con `recommendedTypeChecked` sobre `src/` y `pruebas/`, y vitest en Node con los ficheros uno tras otro (`fileParallelism: false`), porque comparten la base de test. |
 
 ## La puerta: `scripts/clean_code.sh`
 
@@ -132,33 +141,55 @@ Se lanza con `make calidad`. Tiene que estar en verde antes de abrir una PR.
 ```mermaid
 flowchart TD
     S["Inicio"] --> PG["docker compose up -d --wait postgres<br/>(si falla, avisa y sigue)"]
-    PG --> R1["Paso 1 · backend: ruff check"]
-    R1 --> R2["Paso 2 · backend: ruff format --check"]
-    R2 --> R3["Paso 3 · backend: pytest -q"]
-    R3 --> R4["Paso 4 · frontend: tsc --noEmit"]
-    R4 --> R5["Paso 5 · frontend: eslint ."]
-    R5 --> R6["Paso 6 · frontend: vitest run"]
-    R6 --> Res["Resumen OK o FALLA por paso"]
+    PG --> BT["scripts/base-test-ts.sh<br/>crea expedientes_test_ts si falta"]
+    BT --> B["Pasos 1 a 3 · backend<br/>ruff check, ruff format --check, pytest -q"]
+    B --> F["Pasos 4 a 6 · frontend<br/>tsc --noEmit, eslint ., vitest run"]
+    F --> T["Pasos 7 a 9 · gestor-ts<br/>npm run typecheck, npm run lint, vitest run"]
+    T --> Res["Resumen OK o FALLA por paso"]
     Res --> V{"¿Algún fallo?"}
     V -->|"no"| Verde["Puerta en verde, salida 0"]
     V -->|"sí"| Rojo["Puerta en rojo, salida 1"]
 ```
 
-Los seis pasos se ejecutan siempre, aunque uno falle: el script acumula los fallos y los muestra todos en
-el resumen. Usa `DATABASE_URL_TEST` si está definida.
+Antes de los pasos, el script levanta Postgres y crea la base `expedientes_test_ts` con
+`scripts/base-test-ts.sh`; si algo de eso falla, avisa y sigue. Después vienen nueve pasos:
+
+| Paso | Carpeta | Comando |
+| --- | --- | --- |
+| 1 a 3 | `backend/` | `uv run ruff check`, `uv run ruff format --check` y `uv run pytest -q`. |
+| 4 a 6 | `frontend/` | `npx tsc --noEmit`, `npx eslint .` y `npx vitest run`. |
+| 7 | `gestor-ts/` | `npm run typecheck`: `tsc --noEmit` con `tsconfig.json` y con `tsconfig.pruebas.json`, que incluye `pruebas/`. |
+| 8 | `gestor-ts/` | `npm run lint` (`eslint .`). |
+| 9 | `gestor-ts/` | `npx vitest run` contra `expedientes_test_ts`. |
+
+Los nueve pasos se ejecutan siempre, aunque uno falle: el script acumula los fallos y los muestra todos
+en el resumen. El pytest usa `DATABASE_URL_TEST` si está definida, y el vitest del gestor TS,
+`DATABASE_URL_TEST_TS` (por defecto, `expedientes_test_ts` en el puerto 5433).
+
+### Las pruebas del gestor TS por separado: `make tests-ts`
+
+`make tests-ts` levanta Postgres, crea `expedientes_test_ts` con `scripts/base-test-ts.sh`, hace `npm ci`
+en `gestor-ts/` si falta `node_modules` y ejecuta dos cosas contra esa base: el vitest del gestor TS y la
+prueba de interoperabilidad (`gestor-ts/pruebas/interop_cliente_python.py`), que arranca el gestor TS y le
+habla con el cliente MCP real del agente, con el entorno de `backend/`.
+
+> [!NOTE]
+> La prueba de interoperabilidad no entra en la puerta ni en la CI: necesita a la vez el entorno de Python
+> del backend y las dependencias de Node del gestor. Se ejecuta con `make tests-ts`.
 
 ## Integración continua: `ci.yml`
 
 Se ejecuta en cada pull request y en cada push a `main`, con permisos de solo lectura sobre el contenido.
-Los dos jobs son independientes.
+Los tres jobs son independientes.
 
 | Job | Pasos |
 | --- | --- |
 | `Backend` (ubuntu, con un servicio `pgvector/pgvector:pg17` en el 5433 y la base `expedientes_test`) | `checkout`, instalar `uv` (con caché), `uv sync --frozen`, `ruff check`, `ruff format --check` y `pytest -q` con `DATABASE_URL_TEST`. |
 | `Frontend` (ubuntu, Node 22 con caché de npm) | `checkout`, `npm ci`, `tsc --noEmit`, `eslint .`, `vitest run` y `npm run build`. |
+| `Gestor TS` (job `gestor-ts`; ubuntu, Node 22 con caché de npm y un servicio `pgvector/pgvector:pg17` en el 5433 con la base `expedientes_test_ts`) | `checkout`, `npm ci`, `npm run typecheck`, `npm run lint`, `npx vitest run` con `DATABASE_URL_TEST` y `npm run build`. |
 
-La CI repite lo que hace la puerta y añade el `build` del frontend. No ejecuta el agente de clean code ni
-la evaluación con un modelo.
+La CI repite lo que hace la puerta y añade el `build` del frontend y del gestor TS. No ejecuta el agente de
+clean code, la prueba de interoperabilidad del gestor TS ni la evaluación con un modelo.
 
 ## El agente de clean code
 
@@ -218,7 +249,7 @@ sequenceDiagram
     D->>A: revisar el diff contra main
     A-->>D: bloque Revisión clean code
     D->>G: abrir la PR con el bloque en la descripción
-    G->>CI: backend y frontend
+    G->>CI: backend, frontend y gestor TS
     G->>R: comprobar veredicto y commit
     CI-->>G: verde o rojo
     R-->>G: verde o rojo
@@ -259,12 +290,15 @@ forma parte de la puerta ni de la CI.
 | [backend/tests/gestor/apoyo.py](../backend/tests/gestor/apoyo.py) | Datos ficticios, PDF y embebedor falso. |
 | [backend/pyproject.toml](../backend/pyproject.toml) | Configuración de ruff y pytest. |
 | [frontend/eslint.config.js](../frontend/eslint.config.js) | Configuración de ESLint. |
+| [gestor-ts/pruebas/apoyo-db.ts](../gestor-ts/pruebas/apoyo-db.ts) | `prepararBaseTest`: la base de test del gestor TS, con la comprobación de que es de test. |
+| [gestor-ts/pruebas/interop_cliente_python.py](../gestor-ts/pruebas/interop_cliente_python.py) | La prueba de interoperabilidad con el cliente MCP de Python. |
 | [scripts/clean_code.sh](../scripts/clean_code.sh) | La puerta automática. |
+| [scripts/base-test-ts.sh](../scripts/base-test-ts.sh) | Crea la base `expedientes_test_ts` si no existe. |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Integración continua. |
 | [.github/workflows/revision-clean-code.yml](../.github/workflows/revision-clean-code.yml) | Comprobación del veredicto en la PR. |
 | [.claude/agents/clean-code.md](../.claude/agents/clean-code.md) | Definición del agente revisor. |
 | [clean-code.md](clean-code.md) | Normas y checklist. |
-| [Makefile](../Makefile) | Objetivos `tests`, `calidad` y `evals`. |
+| [Makefile](../Makefile) | Objetivos `tests`, `tests-ts`, `calidad` y `evals`. |
 | [evaluaciones/README.md](../evaluaciones/README.md) | Cómo leer `resultado.json`. |
 
 <!-- navegacion -->
