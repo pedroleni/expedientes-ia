@@ -33,6 +33,9 @@ flowchart LR
   busca en las tablas y en los logs.
 - **La evaluación lo mide**: en 12 documentos de prueba, cero archivados que se habrían dado por buenos
   siendo erróneos.
+- **Un segundo modelo puntúa lo que el código no ve** (si el motivo justifica, si nombra a personas), pero
+  no decide: decide una puerta determinista, y el juez solo bloquea si coincide con una persona
+  ([El LLM como juez](18-llm-como-juez.md)).
 
 ## Índice
 
@@ -55,7 +58,8 @@ flowchart LR
 | 15 | [Cómo se construyó con IA](15-desarrollo-con-ia.md) | El método con Claude Code y agentes: plan, tareas en paralelo, revisiones, elección de modelo y lo que encontraron. |
 | 16 | [Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) | Los ADR resumidos, las decisiones menores, lo que falta y la hoja de ruta. |
 | 17 | [El gestor en TypeScript](17-gestor-en-typescript.md) | La segunda implementación del gestor, en su propio repositorio: mismo contrato, librerías, validación del token con `jose`, paridad del PDF, arranque y prueba con el cliente Python. |
-| 18 | [Glosario](18-glosario.md) | Los términos de identidad, agentes, MCP y Azure que usa la documentación. |
+| 18 | [El LLM como juez](18-llm-como-juez.md) | Un segundo modelo puntúa los motivos y las citas del agente: la rúbrica, la calibración con una persona, la puerta determinista y sus dos modos, el despliegue y los resultados reales. |
+| 19 | [Glosario](19-glosario.md) | Los términos de identidad, agentes, MCP y Azure que usa la documentación. |
 
 ## Por dónde empezar
 
@@ -63,7 +67,7 @@ flowchart LR
 flowchart LR
     inicio{"¿Qué buscas?"}
     inicio -->|"entender qué es<br/>en diez minutos"| r1["1 Visión general<br/>2 Arquitectura<br/>3 Funcionamiento"]
-    inicio -->|"entender al agente"| r2["4 El agente<br/>5 Validación y evaluación"]
+    inicio -->|"entender al agente"| r2["4 El agente<br/>5 Validación y evaluación<br/>18 El LLM como juez"]
     inicio -->|"revisar la seguridad"| r3["6 Identidad<br/>7 Gestor y MCP<br/>8 Seguridad"]
     inicio -->|"arrancarlo o desplegarlo"| r4["12 Desarrollo en local<br/>13 Despliegue en Azure"]
     inicio -->|"cambiar el código"| r5["9 Datos<br/>10 API<br/>11 Frontend<br/>14 Calidad y CI"]

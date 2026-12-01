@@ -371,4 +371,4 @@ En el repositorio `expedientes-gestor-ts` (rutas desde su raíz):
 
 ---
 
-[← 16. Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) · [Índice](README.md) · [18. Glosario →](18-glosario.md)
+[← 16. Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) · [Índice](README.md) · [18. El LLM como juez →](18-llm-como-juez.md)

@@ -108,6 +108,8 @@ No tienen ADR, pero explican detalles que llaman la atención al leer el código
 | La auditoría la protege un disparador. | El propietario de la tabla puede desactivarlo, y `TRUNCATE` no lo dispara. | Que la aplicación escriba con un rol que solo tenga `INSERT` sobre la tabla. |
 | La detección de instrucciones ocultas es por patrones. | Una redacción nueva puede no detectarse. | No es la defensa principal: la identidad del agente no puede archivar. Se ampliarían los patrones con los casos reales. |
 | Sin OCR. | Un PDF escaneado no tiene texto que leer. | Un paso de OCR antes de guardar el texto. |
+| El juez LLM de la evaluación está en modo `solo_informe`: las etiquetas de calibración no las ha revisado una persona y su acuerdo con ellas en datos personales (0,65 en local, 0,6 en Azure) no llega al 0,8 exigido. | Mide y avisa, pero no bloquea nada. Solo la regla determinista (`validados_erroneos == 0`) hace fallar la puerta. | Revisar las etiquetas con `make revisar-calibracion` y mejorar la rúbrica, el modelo o la calibración hasta alcanzar el acuerdo. Ver [El LLM como juez](18-llm-como-juez.md). |
+| El enmascarado de la razón del juez (`ocultar_datos`) solo conoce las partes de los expedientes ficticios, y el juez no forma parte de la CI de GitHub (necesita un modelo). | Un nombre que no esté en esa lista pasa tal cual a `resultado.json`, y la CI no ejecuta el juez. | Revisar el fichero antes de publicarlo; un canario con revisiones de Container Apps que evalúe antes de promover. |
 | La evaluación tiene 12 documentos ficticios. | Mide el comportamiento, no la calidad en producción. | Ampliarla con las correcciones y los rechazos reales de los abogados. |
 | En Azure, las apps se conectan a Postgres con el usuario administrador, y el servidor tiene acceso público limitado a los servicios de Azure. | Más privilegios y más superficie de los necesarios. | Un usuario por servicio con los permisos justos (o autenticación con Entra ID) y una red privada. |
 | La API usa un secreto de cliente para el OBO y las client credentials. | Caduca y hay que rotarlo. | Un certificado o una credencial federada, sin secreto. |
@@ -128,7 +130,8 @@ flowchart LR
 1. **Archivado automático de lo que el código valida.** Con una identidad de aplicación aparte y el
    rol `Documentos.ArchivarValidado`, que ya está definido en Entra ID pero no se asigna a nadie. Solo
    cuando las métricas lo justifiquen: la que manda es que los validados erróneos sigan en cero.
-2. **Seudonimizar los nombres** en el motivo que devuelve el modelo, antes de guardarlo.
+2. **Seudonimizar los nombres** en el motivo que devuelve el modelo, antes de guardarlo. El juez LLM ya
+   los mide (`datos_personales_en_motivo`), pero hoy solo informa ([El LLM como juez](18-llm-como-juez.md)).
 3. **Notificaciones en tiempo real** de los documentos pendientes, en vez de consultar cada pocos
    segundos.
 4. **OCR** de documentos escaneados.

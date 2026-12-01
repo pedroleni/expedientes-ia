@@ -156,6 +156,10 @@ construye su imagen desde `../expedientes-gestor-ts`.
   y `tsc --noEmit`, ESLint y vitest del frontend. Tiene que estar en verde antes de abrir una PR.
 - `make evals`: lanza `backend/evaluar.py` contra los casos de `backend/datos/evaluacion.jsonl`, que
   indican, para cada PDF ficticio, el expediente esperado y si debe ir a revisión.
+- `make evals-juez`: lo mismo que `make evals` y, además, un segundo modelo (el juez, `gemma3:12b`) puntúa
+  el motivo y las citas de cada propuesta; una puerta determinista decide el código de salida y, mientras
+  nadie revise las etiquetas de calibración (`make revisar-calibracion`), el juez solo informa. Detalle en
+  [`docs/18-llm-como-juez.md`](docs/18-llm-como-juez.md).
 - **CI** (`.github/workflows/ci.yml`): en cada PR y en `main`, lint, formato y pytest del backend con un
   Postgres con pgvector, y tipos, lint, vitest y build del frontend. El gestor TS tiene su propia CI en
   su repositorio.
