@@ -24,3 +24,4 @@ frontend/dist/
 .superpowers/
 .DS_Store
 frontend/tsconfig.tsbuildinfo
+gestor-ts/dist/
