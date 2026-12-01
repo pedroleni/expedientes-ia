@@ -23,4 +23,12 @@ describe("extractores", () => {
     expect(extraerNifs("sin datos")).toEqual([]);
     expect(extraerNumerosProcedimiento("sin datos")).toEqual([]);
   });
+
+  it("respeta los límites de palabra Unicode como Python", () => {
+    expect(extraerNumerosProcedimiento("n.º214/2026")).toEqual([]);
+    expect(extraerNumerosProcedimiento("n.º 214/2026")).toEqual(["214/2026"]);
+    expect(extraerNifs("ñB12345674")).toEqual([]);
+    expect(extraerNifs("B12345674ñ")).toEqual([]);
+    expect(extraerNifs("(B12345674)")).toEqual(["B12345674"]);
+  });
 });

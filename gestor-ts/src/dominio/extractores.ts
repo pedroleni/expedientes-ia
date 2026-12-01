@@ -1,7 +1,13 @@
 /** Extractores deterministas sobre el texto de un documento. Portan `agente/extractores.py`. */
 
-const RE_PROCEDIMIENTO = /\b\d{1,5}\/\d{4}\b/g;
-const RE_NIF_CON_GUIONES = /\b(?:\d{8}-?[A-Z]|[ABCDEFGHJNPQRSUVW]-?\d{7}-?[0-9A-J])\b/gi;
+// `\b` de JS es ASCII y el de Python es Unicode: se imita con lookarounds sobre letras, números y «_».
+const INICIO = String.raw`(?<![\p{L}\p{N}_])`;
+const FIN = String.raw`(?![\p{L}\p{N}_])`;
+const RE_PROCEDIMIENTO = new RegExp(`${INICIO}\\d{1,5}/\\d{4}${FIN}`, "gu");
+const RE_NIF_CON_GUIONES = new RegExp(
+  `${INICIO}(?:\\d{8}-?[A-Z]|[ABCDEFGHJNPQRSUVW]-?\\d{7}-?[0-9A-J])${FIN}`,
+  "giu",
+);
 
 function sinDuplicados(valores: string[]): string[] {
   return [...new Set(valores)];
