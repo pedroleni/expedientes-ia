@@ -340,6 +340,11 @@ Las dos a la vez se contradicen y el script lo rechaza. Los umbrales `JUEZ_*` se
 el entorno. Un umbral imposible (`JUEZ_UMBRAL_JUSTIFICADOS=1.01`) solo para el despliegue si el juez está en
 modo bloqueante y hay alguna propuesta validada; con el juez en solo informe, no lo hace.
 
+Los dos interruptores solo aceptan `0` o `1`: cualquier otro valor (`true`, `si`…) aborta antes de llamar
+a Azure, para que un ensayo mal escrito no acabe en un despliegue. Y el despliegue deja constancia de cómo
+pasó la puerta en `infra/urls-despliegue.env`: `EVALUACION=aprobada` si el juez estaba en modo
+bloqueante, `EVALUACION=aprobada_solo_informe` si solo informó y `EVALUACION=saltada` si se saltó.
+
 ## Resultados reales
 
 Son las dos ejecuciones guardadas: [resultado.json](../evaluaciones/resultado.json) (local) y
