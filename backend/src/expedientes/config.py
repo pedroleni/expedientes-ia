@@ -42,6 +42,14 @@ class Ajustes(BaseSettings):
     azure_openai_despliegue_embeddings: str = ""
     azure_client_id_identidad: str = ""
 
+    # Juez LLM de la evaluación: del mismo proveedor que el agente, pero nunca el modelo evaluado
+    modelo_juez: str = "gemma3:12b"
+    azure_openai_despliegue_juez: str = "gpt-4.1"
+    # Puerta de la evaluación con el juez (la determinista, 0 validados erróneos, no se configura)
+    juez_umbral_justificados: float = 0.9
+    juez_max_datos_personales: int = 0
+    juez_umbral_concordancia: float = 0.8
+
     @property
     def lista_cors(self) -> list[str]:
         return _lista(self.cors_origenes)

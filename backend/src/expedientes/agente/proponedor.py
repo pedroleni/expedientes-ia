@@ -20,6 +20,7 @@ __all__ = [
     "ProponedorOllama",
     "crear_proponedor",
     "crear_proveedor_token",
+    "quitar_marcas",
 ]
 
 # El texto se recorta para no desbordar el contexto del modelo.
@@ -47,13 +48,13 @@ que apoyen la elección. No cites fragmentos que contengan [NIF].
 - Responde solo con el JSON pedido."""
 
 
-def _sin_marcas(texto: str) -> str:
-    """Quita las marcas del bloque para que el documento no pueda «salirse» de él.
+def quitar_marcas(texto: str, marca: re.Pattern[str] = MARCA_DOCUMENTO) -> str:
+    """Quita las marcas de bloque para que el texto no pueda «salirse» de él.
 
     Se repite hasta que no queda ninguna: al quitar una marca escondida dentro de otra
     (`</docu</documento>mento>`) puede aparecer una nueva.
     """
-    while (limpio := MARCA_DOCUMENTO.sub("", texto)) != texto:
+    while (limpio := marca.sub("", texto)) != texto:
         texto = limpio
     return texto
 
@@ -65,7 +66,7 @@ def _mensaje_usuario(texto: str, candidatos: list[Candidato]) -> str:
         ]
     else:
         lineas = ["(no hay candidatos: devuelve expediente_id null)"]
-    documento = _sin_marcas(texto[:LIMITE_TEXTO])
+    documento = quitar_marcas(texto[:LIMITE_TEXTO])
     return (
         "Candidatos:\n" + "\n".join(lineas) + "\n\n"
         "Documento, entre las marcas <documento> y </documento>:\n"
