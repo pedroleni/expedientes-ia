@@ -343,6 +343,20 @@ describe("buscar", () => {
     expect(denegado(resultado)).toBe(true);
   });
 
+  it("app sin rol no busca", async () => {
+    const sinRol = await tokenAgente(clave, { roles: ["Otra.Cosa"] });
+
+    const resultado = await llamar(sinRol, "buscar_expedientes", {
+      documento_id: documentoId,
+      numero_procedimiento: "214/2026",
+      nifs: [],
+      consulta: "x",
+    });
+
+    expect(denegado(resultado)).toBe(true);
+    expect(embebedor.consultas).toEqual([]);
+  });
+
   it("buscar embebe la consulta con prefijo de consulta", async () => {
     // Sin embebedor inyectado, la app usa el cliente real de Ollama (aquí, un Ollama falso).
     const cuerpos: unknown[] = [];
@@ -407,6 +421,14 @@ describe("describir", () => {
     expect(resultado.isError).toBeFalsy();
     const expedientes = resultado.structuredContent?.expedientes as { id: string }[];
     expect(expedientes.map((expediente) => expediente.id)).toEqual(["EXP-005"]);
+  });
+
+  it("app sin rol no describe", async () => {
+    const sinRol = await tokenAgente(clave, { roles: ["Otra.Cosa"] });
+
+    const resultado = await llamar(sinRol, "describir_expedientes", { expediente_ids: ["EXP-001", "EXP-005"] });
+
+    expect(denegado(resultado)).toBe(true);
   });
 
   it("rechaza más de 50 ids", async () => {
