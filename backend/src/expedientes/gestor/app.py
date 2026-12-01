@@ -6,7 +6,8 @@
 - `/mcp`: el servidor MCP (streamable HTTP), montado en `/`.
 
 Se arranca con `uvicorn expedientes.gestor.app:app`. Crear la app no abre
-conexiones: el pool y el gestor de sesiones de MCP arrancan en el lifespan.
+conexiones: el pool y el gestor de sesiones de MCP arrancan en el lifespan, que además
+aplica el esquema con el cerrojo de arranque (la API y el worker arrancan a la vez).
 """
 
 import asyncio
@@ -22,7 +23,7 @@ from starlette.datastructures import UploadFile
 
 from expedientes import embeddings
 from expedientes.config import Ajustes, obtener_ajustes
-from expedientes.db import nuevo_pool
+from expedientes.db import nuevo_pool, preparar_esquema
 from expedientes.gestor import repositorio
 from expedientes.gestor.servidor_mcp import AMBITO_GESTIONAR, Embebedor, crear_servidor
 from expedientes.gestor.texto import CABECERA_PDF, extraer_texto
@@ -111,6 +112,9 @@ def crear_app(
         if pool_propio:
             await pool.open()
         try:
+            if pool_propio:
+                # El gestor arranca a la vez que la API y el worker: el esquema, con el cerrojo.
+                await preparar_esquema(pool)
             # Al montar la app de MCP dentro de FastAPI, su lifespan no se ejecuta solo.
             async with servidor.session_manager.run():
                 yield
