@@ -115,17 +115,22 @@ function metodoNoPermitido(_peticion: express.Request, respuesta: express.Respon
     .json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
 }
 
-/** Último recurso: 500 sin ningún detalle; en el log, solo el tipo del error. */
-function errorInesperado(
+/**
+ * Último recurso: 500 sin ningún detalle; en el log, solo el tipo del error. Si la respuesta ya
+ * había empezado, se corta la conexión: pasarle el error a Express lo escribiría entero (mensaje y
+ * pila) en la consola.
+ */
+export function errorInesperado(
   excepcion: unknown,
   _peticion: express.Request,
   respuesta: express.Response,
-  siguiente: express.NextFunction,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express reconoce un manejador de errores por sus cuatro parámetros.
+  _siguiente: express.NextFunction,
 ): void {
   const tipo = excepcion instanceof Error ? excepcion.name : typeof excepcion;
   registro.aviso(`Error inesperado al atender una petición (${tipo})`);
   if (respuesta.headersSent) {
-    siguiente(excepcion);
+    respuesta.destroy();
     return;
   }
   respuesta.status(500).json({ detail: "Internal Server Error" });
