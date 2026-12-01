@@ -12,7 +12,7 @@ de trabajo diario y los problemas más habituales.
 | Docker con Compose | Postgres, gestor, API, worker y web; también la base de los tests. |
 | [uv](https://docs.astral.sh/uv/) | Entorno de Python 3.12 del backend, para tests, datos y evaluación desde el host. |
 | Node 22 | `npm test` y los comprobadores del frontend desde el host. La web en sí corre en un contenedor `node:22-alpine`. |
-| [Ollama](https://ollama.com) en el host | Modelo de chat `qwen2.5:7b` y embeddings `nomic-embed-text`. |
+| [Ollama](https://ollama.com) en el host | Modelo de chat `qwen2.5:7b` y embeddings `nomic-embed-text`; `gemma3:12b` solo si se usa el juez de la evaluación (`make evals-juez`). |
 | CLI de Azure (`az`) con sesión iniciada | Solo para `make entra` y `make entra-borrar`, que usan Microsoft Graph. |
 | Un tenant de Entra ID de pruebas | Donde se puedan crear aplicaciones, grupos y usuarios. `scripts/entra-crear.sh` necesita `jq`, `openssl` y `uuidgen`. |
 
@@ -154,6 +154,8 @@ El frontend tiene sus propias variables `VITE_*`, que escribe `make entra` en `f
 | `make tests-ts` | Levanta Postgres, crea la base `expedientes_test_ts` si falta (`scripts/base-test-ts.sh`), hace `npm ci` en `../expedientes-gestor-ts` si no hay `node_modules` y ejecuta contra esa base la prueba de interoperabilidad con el cliente MCP de Python (`backend/pruebas_interop/interop_gestor_ts.py`). Los tests propios del gestor TS se ejecutan en su repositorio. |
 | `make datos` | Desde el host, ejecuta `python -m datos.generar --cargar` contra `localhost:5433` y Ollama en `localhost:11434`: genera los PDF y los JSON, inserta los expedientes y calcula sus embeddings. |
 | `make evals` | Carga los datos en la base `expedientes_eval` (con `--subir-como-sistema`, que sube los PDF a la bandeja) y ejecuta `evaluar.py`. Usa Ollama y los grupos `grupo-mercantil-eval` y `grupo-laboral-eval`. Ver [Validación y evaluación](05-validacion-y-evaluacion.md). |
+| `make evals-juez` | Lo mismo que `make evals` y, además, un segundo modelo (`gemma3:12b`, en el mismo Ollama) puntúa cada propuesta con una rúbrica. Escribe el bloque `juez` en `evaluaciones/resultado.json`. Necesita haber hecho `ollama pull gemma3:12b`. Ver [El LLM como juez](18-llm-como-juez.md). |
+| `make revisar-calibracion` | Enseña una a una las etiquetas de calibración del juez (`backend/datos/juez_calibracion.jsonl`) para aceptarlas (`s`) o corregirlas (`n`). Mientras no estén revisadas, el juez solo informa. |
 | `make entra` | Ejecuta `scripts/entra-crear.sh`. |
 | `make entra-borrar` | Ejecuta `scripts/entra-borrar.sh`. |
 | `make calidad` | Ejecuta la puerta, `scripts/clean_code.sh`. Ver [Calidad, tests y CI](14-calidad-tests-y-ci.md). |
@@ -251,7 +253,7 @@ Pasos para cambiar:
 
 | Fichero | Qué contiene |
 | --- | --- |
-| [Makefile](../Makefile) | Los objetivos `arrancar`, `arrancar-ts`, `parar`, `tests`, `tests-ts`, `datos`, `evals`, `entra`, `entra-borrar` y `calidad`. |
+| [Makefile](../Makefile) | Los objetivos `arrancar`, `arrancar-ts`, `parar`, `tests`, `tests-ts`, `datos`, `evals`, `evals-juez`, `revisar-calibracion`, `entra`, `entra-borrar` y `calidad`. |
 | [docker-compose.yml](../docker-compose.yml) | Los cinco servicios, los puertos en `127.0.0.1` y los volúmenes. |
 | [docker-compose.ts.yml](../docker-compose.ts.yml) | Sustituye el servicio `gestor` por el de TypeScript, construido desde `../expedientes-gestor-ts` (`make arrancar-ts`). |
 | [.env.example](../.env.example) | Plantilla de variables de entorno. |

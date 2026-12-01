@@ -121,7 +121,9 @@ la web llama a la API. Sirve para ver de dónde salen los permisos.
 - Un **servidor MCP** que es la única vía para leer y archivar los documentos y que valida el token y
   los permisos por grupo en cada llamada.
 - **Validación determinista** de todo lo que dice el modelo, y una **evaluación** con métricas sobre
-  un conjunto etiquetado.
+  un conjunto etiquetado. Un segundo modelo, el **LLM como juez**, puntúa además lo que las reglas no ven
+  (si el motivo justifica la propuesta o nombra a personas); no decide por sí solo: lo hace una puerta
+  determinista ([El LLM como juez](18-llm-como-juez.md)).
 - **Dos entornos con el mismo código**: en local con Ollama y Docker Compose, y en Azure con Container
   Apps, Azure OpenAI e identidad gestionada, sin claves.
 - **Calidad**: más de 280 tests de backend, tests de frontend, una puerta automática, CI en GitHub

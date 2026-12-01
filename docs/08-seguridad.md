@@ -168,6 +168,20 @@ flowchart LR
 
 El detalle de cada tabla está en [Datos y persistencia](09-datos-y-persistencia.md).
 
+**El juez como detector de nombres en el motivo.** El enmascarado solo cubre los NIF. En la evaluación con
+juez, uno de sus criterios (`datos_personales_en_motivo`) marca los motivos que nombran a una persona o a
+una empresa, o que traen un DNI, una dirección, un teléfono o una cuenta, y la puerta cuenta esos motivos
+entre **todas** las propuestas, porque el motivo se guarda y se enseña sea cual sea su estado. Complementa
+al enmascarado de NIF: lo mide, no lo evita. En las dos ejecuciones guardadas lo marca en 1 motivo (local)
+y en 2 (Azure) ([El LLM como juez](18-llm-como-juez.md#resultados-reales)).
+
+> [!NOTE]
+> Es una medida con límites. El juez es otro modelo y en este criterio coincide poco con las etiquetas
+> propuestas (acuerdo de 0,65 en local y de 0,6 en Azure), así que de momento solo informa. Y la razón que
+> guarda en `resultado.json` pasa por `ocultar_datos`, que solo conoce los nombres de las partes de los
+> expedientes ficticios: un nombre que no esté en esa lista pasa tal cual, y el resultado se revisa antes de
+> publicarlo.
+
 ## Red
 
 ```mermaid
