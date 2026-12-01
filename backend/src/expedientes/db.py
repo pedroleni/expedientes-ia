@@ -8,15 +8,23 @@ from psycopg_pool import AsyncConnectionPool
 CARPETA_SQL = Path(__file__).resolve().parents[2] / "sql"
 
 
-async def crear_pool(url: str, minimo: int = 1, maximo: int = 10) -> AsyncConnectionPool:
-    """Pool de conexiones async con filas como diccionarios."""
-    pool = AsyncConnectionPool(
+def nuevo_pool(url: str, minimo: int = 1, maximo: int = 10) -> AsyncConnectionPool:
+    """Pool de conexiones async con filas como diccionarios, todavía sin abrir.
+
+    Sirve para crearlo al construir una app y abrirlo después, en su lifespan.
+    """
+    return AsyncConnectionPool(
         url,
         min_size=minimo,
         max_size=maximo,
         kwargs={"row_factory": dict_row, "autocommit": True},
         open=False,
     )
+
+
+async def crear_pool(url: str, minimo: int = 1, maximo: int = 10) -> AsyncConnectionPool:
+    """Pool de conexiones async con filas como diccionarios, ya abierto."""
+    pool = nuevo_pool(url, minimo, maximo)
     await pool.open()
     return pool
 

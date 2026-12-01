@@ -1,0 +1,138 @@
+[
+  {
+    "id": "EXP-001",
+    "numero_procedimiento": "214/2026",
+    "titulo": "Nordelia S.L. contra Valdecantos Logística S.A. por reclamación de cantidad",
+    "partes": [
+      {
+        "nombre": "Nordelia S.L.",
+        "nif": "B48172530"
+      },
+      {
+        "nombre": "Valdecantos Logística S.A.",
+        "nif": "A29360484"
+      }
+    ],
+    "grupo": "mercantil",
+    "resumen": "Reclamación de cantidad de Nordelia S.L. frente a Valdecantos Logística S.A. por facturas impagadas de un contrato de suministro de material de embalaje. La controversia gira en torno a las entregas realizadas y a su conformidad."
+  },
+  {
+    "id": "EXP-002",
+    "numero_procedimiento": "233/2026",
+    "titulo": "Nordelia S.L. contra Ibernova Consultores S.L. por incumplimiento de contrato de servicios",
+    "partes": [
+      {
+        "nombre": "Nordelia S.L.",
+        "nif": "B48172530"
+      },
+      {
+        "nombre": "Ibernova Consultores S.L.",
+        "nif": "B60759214"
+      }
+    ],
+    "grupo": "mercantil",
+    "resumen": "Nordelia S.L. reclama a Ibernova Consultores S.L. por el incumplimiento de un contrato de servicios de consultoría. Se discute si los informes entregados cumplían lo pactado y si procede devolver parte de los honorarios."
+  },
+  {
+    "id": "EXP-003",
+    "numero_procedimiento": "251/2026",
+    "titulo": "Marítima Ribeira S.A. contra Tecnoplaya Instalaciones S.L. por defectos en una obra",
+    "partes": [
+      {
+        "nombre": "Marítima Ribeira S.A.",
+        "nif": "A35207141"
+      },
+      {
+        "nombre": "Tecnoplaya Instalaciones S.L.",
+        "nif": "B72841091"
+      }
+    ],
+    "grupo": "mercantil",
+    "resumen": "Reclamación de Marítima Ribeira S.A. frente a Tecnoplaya Instalaciones S.L. por defectos en las instalaciones de un almacén portuario. Se discute el coste de la reparación y la responsabilidad por los retrasos."
+  },
+  {
+    "id": "EXP-004",
+    "numero_procedimiento": "268/2026",
+    "titulo": "Gráficas Ondara S.L. contra Distribuciones Almarza S.A. por resolución de contrato de distribución",
+    "partes": [
+      {
+        "nombre": "Gráficas Ondara S.L.",
+        "nif": "B53918629"
+      },
+      {
+        "nombre": "Distribuciones Almarza S.A.",
+        "nif": "A16483752"
+      }
+    ],
+    "grupo": "mercantil",
+    "resumen": "Gráficas Ondara S.L. y Distribuciones Almarza S.A. discuten la resolución de un contrato de distribución. La actora alega que la distribuidora dejó de realizar los pedidos mínimos acordados y reclama una indemnización."
+  },
+  {
+    "id": "EXP-005",
+    "numero_procedimiento": "301/2026",
+    "titulo": "Marta Quintanilla Soler contra Talleres Corvera S.L. por despido",
+    "partes": [
+      {
+        "nombre": "Marta Quintanilla Soler",
+        "nif": "30481726X"
+      },
+      {
+        "nombre": "Talleres Corvera S.L.",
+        "nif": "B81204562"
+      }
+    ],
+    "grupo": "laboral",
+    "resumen": "Despido de Marta Quintanilla Soler por parte de Talleres Corvera S.L. La trabajadora impugna la decisión y sostiene que la carta de despido no describe con claridad los hechos que se le atribuyen."
+  },
+  {
+    "id": "EXP-006",
+    "numero_procedimiento": "312/2026",
+    "titulo": "Hugo Barrientos Lasa contra Hostelería Sierra Alta S.L. por reclamación de cantidad",
+    "partes": [
+      {
+        "nombre": "Hugo Barrientos Lasa",
+        "nif": "52873149J"
+      },
+      {
+        "nombre": "Hostelería Sierra Alta S.L.",
+        "nif": "B90473182"
+      }
+    ],
+    "grupo": "laboral",
+    "resumen": "Reclamación de salarios y horas extraordinarias de Hugo Barrientos Lasa frente a Hostelería Sierra Alta S.L. El trabajador sostiene que no se le abonaron todas las horas realizadas en temporada alta."
+  },
+  {
+    "id": "EXP-007",
+    "numero_procedimiento": "327/2026",
+    "titulo": "Lucía Mendaña Orozco contra Cárnicas Valdeolmo S.A. por modificación de condiciones de trabajo",
+    "partes": [
+      {
+        "nombre": "Lucía Mendaña Orozco",
+        "nif": "71206538X"
+      },
+      {
+        "nombre": "Cárnicas Valdeolmo S.A.",
+        "nif": "A47526108"
+      }
+    ],
+    "grupo": "laboral",
+    "resumen": "Modificación de las condiciones de trabajo de Lucía Mendaña Orozco por Cárnicas Valdeolmo S.A. La trabajadora discute el cambio de turno y de centro que le comunicó la empresa."
+  },
+  {
+    "id": "EXP-008",
+    "numero_procedimiento": "340/2026",
+    "titulo": "Íñigo Casariego Vela contra Transportes Rivalta S.L. por sanción disciplinaria",
+    "partes": [
+      {
+        "nombre": "Íñigo Casariego Vela",
+        "nif": "16394057W"
+      },
+      {
+        "nombre": "Transportes Rivalta S.L.",
+        "nif": "B28639045"
+      }
+    ],
+    "grupo": "laboral",
+    "resumen": "Sanción disciplinaria impuesta a Íñigo Casariego Vela por Transportes Rivalta S.L. El trabajador impugna la sanción y alega que los hechos descritos por la empresa no ocurrieron como se indica."
+  }
+]

@@ -38,7 +38,7 @@ async function mensajeDeError(r: Response): Promise<string> {
   try {
     const cuerpo: unknown = await r.json();
     if (typeof cuerpo === "object" && cuerpo !== null && "detail" in cuerpo) {
-      const d = (cuerpo as { detail: unknown }).detail;
+      const d = cuerpo.detail;
       if (typeof d === "string") return d;
     }
   } catch {
