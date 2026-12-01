@@ -24,6 +24,11 @@ class Ajustes(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     cors_origenes: str = "http://localhost:5173"
 
+    # Gestor documental: hosts que acepta su servidor MCP (separados por comas) y URL pública
+    # de ese servidor, que anuncia como recurso protegido.
+    gestor_hosts_permitidos: str = "gestor:8001,localhost:8001,127.0.0.1:8001"
+    gestor_url_recurso: str = "http://gestor:8001/mcp"
+
     # Modelos locales
     modelo_llm: str = "qwen2.5:7b"
     modelo_embeddings: str = "nomic-embed-text"
@@ -39,7 +44,16 @@ class Ajustes(BaseSettings):
 
     @property
     def lista_cors(self) -> list[str]:
-        return [o.strip() for o in self.cors_origenes.split(",") if o.strip()]
+        return _lista(self.cors_origenes)
+
+    @property
+    def lista_hosts_gestor(self) -> list[str]:
+        return _lista(self.gestor_hosts_permitidos)
+
+
+def _lista(valor: str) -> list[str]:
+    """Valores de una variable separada por comas, sin espacios ni elementos vacíos."""
+    return [elemento.strip() for elemento in valor.split(",") if elemento.strip()]
 
 
 @lru_cache
