@@ -1,7 +1,11 @@
-.PHONY: arrancar parar tests datos evals entra entra-borrar calidad
+.PHONY: arrancar arrancar-ts parar tests tests-ts datos evals entra entra-borrar calidad
 
 arrancar:
 	docker compose up -d --build
+
+# La misma pila con el gestor en TypeScript (gestor-ts/) en lugar del de Python. Se para con `make parar`.
+arrancar-ts:
+	docker compose -f docker-compose.yml -f docker-compose.ts.yml up -d --build
 
 parar:
 	docker compose down
@@ -10,6 +14,15 @@ tests:
 	docker compose up -d postgres
 	cd backend && uv run pytest -q
 	cd frontend && npm test -- --run
+
+# Tests del gestor TS y la prueba de interoperabilidad con el cliente Python, en su propia base de test.
+URL_TEST_TS = postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts
+
+tests-ts:
+	docker compose up -d --wait postgres
+	bash scripts/base-test-ts.sh
+	cd gestor-ts && DATABASE_URL_TEST=$(URL_TEST_TS) npx vitest run
+	cd backend && DATABASE_URL_TEST=$(URL_TEST_TS) uv run python ../gestor-ts/pruebas/interop_cliente_python.py
 
 # Carga los expedientes de demo desde el host en el Postgres de Docker, con Ollama del host.
 datos:
