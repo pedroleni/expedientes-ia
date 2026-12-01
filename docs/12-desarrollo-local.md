@@ -148,8 +148,10 @@ El frontend tiene sus propias variables `VITE_*`, que escribe `make entra` en `f
 | Objetivo | Qué hace |
 | --- | --- |
 | `make arrancar` | `docker compose up -d --build`: construye la imagen del backend y levanta los cinco servicios. |
+| `make arrancar-ts` | La misma pila con el gestor en TypeScript en lugar del de Python: `docker compose -f docker-compose.yml -f docker-compose.ts.yml up -d --build`. Se para con `make parar`. Ver [El gestor en TypeScript](17-gestor-en-typescript.md). |
 | `make parar` | `docker compose down`: detiene y quita los contenedores. No borra el volumen de Postgres. |
 | `make tests` | Levanta solo Postgres, ejecuta `uv run pytest -q` en `backend/` y `npm test -- --run` en `frontend/`. |
+| `make tests-ts` | Levanta Postgres, crea la base `expedientes_test_ts` si falta (`scripts/base-test-ts.sh`), hace `npm ci` en `gestor-ts/` si no hay `node_modules` y ejecuta contra esa base el vitest del gestor TS y la prueba de interoperabilidad con el cliente MCP de Python. |
 | `make datos` | Desde el host, ejecuta `python -m datos.generar --cargar` contra `localhost:5433` y Ollama en `localhost:11434`: genera los PDF y los JSON, inserta los expedientes y calcula sus embeddings. |
 | `make evals` | Carga los datos en la base `expedientes_eval` (con `--subir-como-sistema`, que sube los PDF a la bandeja) y ejecuta `evaluar.py`. Usa Ollama y los grupos `grupo-mercantil-eval` y `grupo-laboral-eval`. Ver [Validación y evaluación](05-validacion-y-evaluacion.md). |
 | `make entra` | Ejecuta `scripts/entra-crear.sh`. |
@@ -157,10 +159,10 @@ El frontend tiene sus propias variables `VITE_*`, que escribe `make entra` en `f
 | `make calidad` | Ejecuta la puerta, `scripts/clean_code.sh`. Ver [Calidad, tests y CI](14-calidad-tests-y-ci.md). |
 
 > [!IMPORTANT]
-> `make evals` espera una base `expedientes_eval` en el Postgres de Docker. En el repositorio, el único
-> script que crea bases (`backend/sql/init/00_bases.sql`) crea `expedientes_test`, no `expedientes_eval`.
-> Si la base no existe, hay que crearla a mano (por ejemplo, `CREATE DATABASE expedientes_eval OWNER
-> expedientes;` desde `psql`).
+> `make evals` espera una base `expedientes_eval` en el Postgres de Docker. En el repositorio, los scripts
+> que crean bases (`backend/sql/init/00_bases.sql` y `scripts/base-test-ts.sh`) crean `expedientes_test` y
+> `expedientes_test_ts`, no `expedientes_eval`. Si la base no existe, hay que crearla a mano (por ejemplo,
+> `CREATE DATABASE expedientes_eval OWNER expedientes;` desde `psql`).
 
 ## Ciclo de trabajo habitual
 
@@ -249,14 +251,16 @@ Pasos para cambiar:
 
 | Fichero | Qué contiene |
 | --- | --- |
-| [Makefile](../Makefile) | Los objetivos `arrancar`, `parar`, `tests`, `datos`, `evals`, `entra`, `entra-borrar` y `calidad`. |
+| [Makefile](../Makefile) | Los objetivos `arrancar`, `arrancar-ts`, `parar`, `tests`, `tests-ts`, `datos`, `evals`, `entra`, `entra-borrar` y `calidad`. |
 | [docker-compose.yml](../docker-compose.yml) | Los cinco servicios, los puertos en `127.0.0.1` y los volúmenes. |
+| [docker-compose.ts.yml](../docker-compose.ts.yml) | Sustituye el servicio `gestor` por el de TypeScript (`make arrancar-ts`). |
 | [.env.example](../.env.example) | Plantilla de variables de entorno. |
 | [backend/Dockerfile](../backend/Dockerfile) | Imagen común del gestor, la API y el worker. |
 | [backend/pyproject.toml](../backend/pyproject.toml) | Dependencias de Python y configuración de ruff y pytest. |
 | [backend/src/expedientes/config.py](../backend/src/expedientes/config.py) | La clase `Ajustes` y los valores por defecto. |
 | [backend/src/expedientes/ia_azure.py](../backend/src/expedientes/ia_azure.py) | `comprobar_config_azure` y la credencial de Azure. |
 | [backend/sql/init/00_bases.sql](../backend/sql/init/00_bases.sql) | Crea la base `expedientes_test` al inicializar el volumen. |
+| [scripts/base-test-ts.sh](../scripts/base-test-ts.sh) | Crea la base `expedientes_test_ts` del gestor TS si no existe. |
 | [backend/datos/generar.py](../backend/datos/generar.py) | Generación de PDF y datos ficticios; `--cargar` y `--subir-como-sistema`. |
 | [backend/evaluar.py](../backend/evaluar.py) | Evaluación del agente. |
 | [evaluaciones/README.md](../evaluaciones/README.md) | Cómo leer `resultado.json`. |

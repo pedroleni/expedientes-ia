@@ -16,8 +16,10 @@ contrato era realmente independiente de ella.
 ## Decisión
 
 - Se añade una segunda implementación del gestor en `gestor-ts/`, con Node y TypeScript, que cumple el
-  **mismo contrato**: `GET /salud`, `POST /bandeja`, el servidor MCP en `/mcp` con sus cuatro herramientas
-  y los mismos códigos y mensajes de error. La API, el agente y la web no cambian.
+  **mismo contrato**: `GET /salud`, `POST /bandeja`, el servidor MCP en `/mcp` con sus cuatro herramientas,
+  los mismos códigos de estado y los mismos textos de error de la bandeja y de las herramientas. Donde
+  difiere, la de TypeScript es más estricta o solo cambia un texto que ningún cliente lee (ver la tabla de
+  abajo). La API, el agente y la web no cambian.
 - Se construye con Express 5 y el SDK oficial de MCP para TypeScript, con transporte Streamable HTTP
   **sin sesión**: un servidor y un transporte nuevos en cada petición, como hace el cliente de Python.
 - El token se valida con `jose`, pero las reglas de las claims las aplica el propio código para que
@@ -26,11 +28,27 @@ contrato era realmente independiente de ella.
   los pidió la API.
 - Comparte con la implementación de Python la **base de datos y el esquema**
   (`backend/sql/001_esquema.sql`), las variables de entorno y el cerrojo consultivo de arranque.
+- El arranque (ajustes, esquema bajo el cerrojo y escucha) está en `arrancarGestor`
+  (`gestor-ts/src/arranque.ts`), que comparten el servidor de producción (`servidor.ts`) y el de pruebas
+  (`servidor-pruebas.ts`).
 - La extracción del texto de los PDF usa `unpdf`. Su paridad con `pypdf` se comprueba con un fichero
-  generado por Python a partir de los 12 PDF de demostración.
-- Se prueba contra el cliente real del agente: `interop_cliente_python.py` usa un `ClienteGestor` de
-  Python contra un servidor de TypeScript. Si falla, se corrige el servidor, no el cliente.
+  generado por Python a partir de los 12 PDF de demostración: los números de procedimiento y los NIF
+  tienen que ser exactamente los mismos, y el texto, el mismo salvo espacios.
+- Se prueba contra el cliente real del agente: `interop_cliente_python.py` usa el `ClienteGestorMCP` de
+  Python contra el servidor de pruebas de TypeScript, con 13 comprobaciones (las cuatro herramientas, los
+  permisos, un token no válido y una subida a `POST /bandeja` como la hace la API). Si falla, se corrige
+  el servidor, no el cliente. Las pruebas propias de `gestor-ts` (vitest) usan por defecto la base
+  `expedientes_test_ts`.
 - Se activa con `make arrancar-ts`. La implementación de Python sigue siendo la de por defecto.
+
+Las diferencias que quedan entre las dos implementaciones:
+
+| Dónde | Python | TypeScript |
+| --- | --- | --- |
+| Caducidad (`exp`) en `/mcp` | Vale el margen de 60 s del validador. | Sin margen: el SDK rechaza el token en cuanto pasa `exp`. |
+| Excepción inesperada en una herramienta | «Error executing tool …» y la traza completa en el log. | `error_interno` y solo el tipo del error en el log. |
+| Cabecera `Authorization` en `/mcp` | Todo lo que va tras «Bearer » es el token. | `Bearer <token>` sin más espacios, comprobado antes de validar; el mismo resultado (401). |
+| Textos de error HTTP | `error_description` del 401 y cuerpos de 400, 404 y 500 de FastAPI y Starlette. | Los del SDK de TypeScript, Express y `errorInesperado`, con los mismos códigos de estado. |
 
 ## Esquema
 
@@ -67,7 +85,7 @@ flowchart TD
 Positivas:
 
 - El contrato queda demostrado independiente del lenguaje, con una prueba que usa el cliente real.
-- El token se valida con las mismas reglas en las dos implementaciones, y las pruebas de `ValidadorEntra` cubren cada motivo de rechazo.
+- El token se valida con las mismas reglas en las dos implementaciones (salvo la caducidad en `/mcp`, más estricta en TypeScript), y las pruebas de `ValidadorEntra` cubren cada motivo de rechazo.
 - Cambiar de implementación no toca la API, el agente ni la base de datos.
 
 Negativas:
@@ -77,3 +95,5 @@ Negativas:
   con cualquier documento.
 - `paridad-pdf.json` es una fotografía de Python: hay que regenerarlo si cambian los PDF o el extractor.
 - El despliegue en Azure sigue usando el gestor de Python.
+- El gestor en TypeScript solo aplica `backend/sql/001_esquema.sql`; el de Python aplica en orden todos los
+  `backend/sql/*.sql`. Un segundo fichero de esquema habría que añadirlo también a `gestor-ts`.

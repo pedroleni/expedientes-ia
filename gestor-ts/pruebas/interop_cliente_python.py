@@ -2,9 +2,10 @@
 
 Arranca `src/servidor-pruebas.ts` en un puerto libre, con un JWKS falso y la base de test, carga
 tres expedientes y una demanda con el repositorio de Python y llama a las cuatro herramientas con
-`ClienteGestorMCP` de `backend/src/expedientes/agente/cliente_gestor.py`, sin tocarlo. Los tokens se
-firman con la clave de prueba de `backend/tests/identidad/claves_prueba.py`, cuya parte pública es
-la del JWKS del servidor.
+`ClienteGestorMCP` de `backend/src/expedientes/agente/cliente_gestor.py`, sin tocarlo. Al final sube
+un PDF a `POST /bandeja` con httpx, como `_enviar_a_bandeja` de `backend/src/expedientes/api/app.py`.
+Los tokens se firman con la clave de prueba de `backend/tests/identidad/claves_prueba.py`, cuya
+parte pública es la del JWKS del servidor.
 
 No entra en la puerta. Se ejecuta con el entorno de `backend/` y `npm ci` hecho en `gestor-ts/`:
 
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +47,7 @@ from tests.gestor.apoyo import (  # noqa: E402
     EXP_NORDELIA,
     OID_LUIS,
     TEXTO_DEMANDA,
+    pdf_con_texto,
     token_agente,
     token_persona,
     vector,
@@ -67,10 +70,12 @@ MARCA_BASE_DE_TEST = "test"
 PLAZO_ARRANQUE_S = 60
 PAUSA_ARRANQUE_S = 0.2
 PLAZO_PARADA_S = 10
+PLAZO_BANDEJA_S = 30
 
 
 @dataclass(frozen=True)
 class Contexto:
+    url: str
     cliente: ClienteGestorMCP
     documento_id: str
     agente: str
@@ -269,6 +274,25 @@ async def token_no_valido(ctx: Contexto) -> None:
     await falla_con(ctx.cliente.leer_documento(ctx.documento_id, "token-no-valido"), ErrorGestor)
 
 
+async def subir_a_la_bandeja(ctx: Contexto) -> None:
+    # La misma petición que `_enviar_a_bandeja` de la API: multipart con el campo `archivo` y el OBO.
+    async with httpx.AsyncClient() as http:
+        respuesta = await http.post(
+            f"{ctx.url}/bandeja",
+            files={"archivo": ("demanda-subida.pdf", pdf_con_texto(TEXTO_DEMANDA), "application/pdf")},
+            headers={"Authorization": f"Bearer {ctx.ana}"},
+            timeout=PLAZO_BANDEJA_S,
+        )
+    assert respuesta.status_code == 201, f"código HTTP: {respuesta.status_code}"
+    documento_id = str(uuid.UUID(respuesta.json()["documento_id"]))
+    fila = await documento_guardado(documento_id)
+    assert fila["estado"] == "bandeja", f"estado: {fila['estado']}"
+    assert fila["nombre_archivo"] == "demanda-subida.pdf", "nombre del archivo en la base"
+    assert fila["grupos_permitidos"] == [GRUPO_MERCANTIL], "los grupos salen del token de Ana"
+    assert str(fila["subido_por"]) == OID_ANA, "subido_por en la base"
+    assert fila["numeros_procedimiento"] == ["214/2026"], f"números: {fila['numeros_procedimiento']}"
+
+
 # En orden: el archivo del agente se intenta antes que el de Ana, con el documento aún en la bandeja.
 COMPROBACIONES: list[tuple[str, Comprobacion]] = [
     ("leer_documento como agente", leer_como_agente),
@@ -283,12 +307,14 @@ COMPROBACIONES: list[tuple[str, Comprobacion]] = [
     ("archivar_documento otra vez: ya_estaba", archivar_otra_vez),
     ("archivar_documento en otro expediente: ErrorGestor", archivar_en_otro_expediente),
     ("token no válido: ErrorGestor", token_no_valido),
+    ("POST /bandeja con httpx como la API: 201 y un uuid", subir_a_la_bandeja),
 ]
 
 
 async def comprobar(url: str, clave: ClaveDePrueba) -> list[str]:
     """Ejecuta las comprobaciones y devuelve el nombre de las que fallan."""
     contexto = Contexto(
+        url=url,
         cliente=ClienteGestorMCP(f"{url}/mcp"),
         documento_id=await cargar_datos(),
         agente=token_agente(clave),
@@ -299,7 +325,7 @@ async def comprobar(url: str, clave: ClaveDePrueba) -> list[str]:
     for nombre, comprobacion in COMPROBACIONES:
         try:
             await comprobacion(contexto)
-        except (AssertionError, ErrorGestor, PermisoDenegado) as exc:
+        except (AssertionError, ErrorGestor, PermisoDenegado, httpx.HTTPError, ValueError, KeyError) as exc:
             print(f"FALLA  {nombre}: {type(exc).__name__} {exc}")
             fallos.append(nombre)
         else:

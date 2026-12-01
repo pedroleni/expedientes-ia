@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import type pg from "pg";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -342,6 +343,20 @@ describe("buscar", () => {
     expect(denegado(resultado)).toBe(true);
   });
 
+  it("app sin rol no busca", async () => {
+    const sinRol = await tokenAgente(clave, { roles: ["Otra.Cosa"] });
+
+    const resultado = await llamar(sinRol, "buscar_expedientes", {
+      documento_id: documentoId,
+      numero_procedimiento: "214/2026",
+      nifs: [],
+      consulta: "x",
+    });
+
+    expect(denegado(resultado)).toBe(true);
+    expect(embebedor.consultas).toEqual([]);
+  });
+
   it("buscar embebe la consulta con prefijo de consulta", async () => {
     // Sin embebedor inyectado, la app usa el cliente real de Ollama (aquí, un Ollama falso).
     const cuerpos: unknown[] = [];
@@ -408,6 +423,14 @@ describe("describir", () => {
     expect(expedientes.map((expediente) => expediente.id)).toEqual(["EXP-005"]);
   });
 
+  it("app sin rol no describe", async () => {
+    const sinRol = await tokenAgente(clave, { roles: ["Otra.Cosa"] });
+
+    const resultado = await llamar(sinRol, "describir_expedientes", { expediente_ids: ["EXP-001", "EXP-005"] });
+
+    expect(denegado(resultado)).toBe(true);
+  });
+
   it("rechaza más de 50 ids", async () => {
     const resultado = await llamar(await tokenAgente(clave), "describir_expedientes", {
       expediente_ids: Array.from({ length: 51 }, (_, indice) => `EXP-${indice}`),
@@ -441,6 +464,30 @@ describe("tokens", () => {
     const respuesta = await postMcp(await tokenAgente(clave, { roles: [] }));
 
     expect(respuesta.status).toBe(401);
+  });
+
+  it("cabecera con algo detrás del token 401", async () => {
+    // El token es válido, pero como en Python todo lo que va detrás de «Bearer » es el token.
+    const token = await tokenAgente(clave);
+
+    const respuesta = await postMcp(`${token} basura`);
+
+    expect(respuesta.status).toBe(401);
+    expect(respuesta.headers["www-authenticate"]).toContain('error="invalid_token"');
+    expect(respuesta.headers["www-authenticate"]).toContain(
+      `resource_metadata="${getOAuthProtectedResourceMetadataUrl(new URL(AJUSTES.gestorUrlRecurso))}"`,
+    );
+  });
+
+  it("el esquema Bearer no distingue mayúsculas", async () => {
+    const respuesta = await request(crearApp(dependencias()))
+      .post("/mcp")
+      .set("Host", HOST_GESTOR)
+      .set("Accept", "application/json, text/event-stream")
+      .set("Authorization", `bearer ${await tokenAgente(clave)}`)
+      .send(LISTAR_HERRAMIENTAS);
+
+    expect(respuesta.status).toBe(200);
   });
 
   it("el token no aparece en logs ni respuestas", async () => {

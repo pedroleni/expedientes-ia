@@ -1,10 +1,10 @@
 # 17. El gestor en TypeScript
 
 Este apartado describe una segunda implementación del gestor documental, escrita en Node y TypeScript,
-que ofrece exactamente el mismo contrato que la de Python y se puede poner en su lugar sin tocar la API,
-el agente ni la web. Explica por qué existe, qué librerías usa, cómo valida el token con `jose`, cómo se
-comprueba que extrae el mismo texto de los PDF, cómo se arranca y cómo se prueba contra el cliente real.
-La decisión está en el ADR [0006](adr/0006-gestor-en-typescript.md).
+que ofrece el mismo contrato que la de Python y se puede poner en su lugar sin tocar la API, el agente ni
+la web. Explica por qué existe, en qué difiere, qué librerías usa, cómo valida el token con `jose`, cómo
+se comprueba que extrae el mismo texto de los PDF, cómo se arranca y cómo se prueba contra el cliente
+real. La decisión está en el ADR [0006](adr/0006-gestor-en-typescript.md).
 
 ## Por qué Node y TypeScript en esta pieza
 
@@ -26,9 +26,18 @@ contrato es de verdad independiente del lenguaje.
 
 ## El mismo contrato
 
-Todo lo que ven los demás servicios es idéntico: las rutas, los códigos de estado, los textos de error y
-los nombres de las herramientas. El código de TypeScript lo declara en cada fichero con un «porta» que
-nombra su equivalente en Python.
+Los demás servicios ven el mismo contrato: las rutas, los códigos de estado, los mensajes de la bandeja
+(`MENSAJES_422`), los textos de error de las herramientas (`permiso_denegado`, `documento_no_encontrado`,
+`ya_archivado_en_otro_expediente`) y los nombres y esquemas de las herramientas. Donde las dos
+implementaciones difieren, la de TypeScript es más estricta o solo cambia un texto que ningún cliente del
+sistema lee (la API y `ClienteGestorMCP` deciden por el código de estado y por `permiso_denegado`):
+
+| Dónde | Python | TypeScript |
+| --- | --- | --- |
+| Caducidad (`exp`) en `/mcp` | El verificador no rellena `expires_at`, así que el SDK no mira la caducidad y vale el margen de 60 s del validador. | `requireBearerAuth` exige `expiresAt` y rechaza el token en cuanto pasa `exp`, sin margen. En `/bandeja` los dos aplican el margen. |
+| Excepción inesperada dentro de una herramienta | El cliente recibe «Error executing tool …» sin el mensaje, pero el SDK escribe la traza completa en el log. | El cliente recibe `error_interno` y en el log queda solo el tipo del error (`herramienta` en `servidor-mcp.ts`). |
+| Cabecera `Authorization` en `/mcp` | Todo lo que va tras «Bearer » es el token: `Bearer <token> basura` no valida y da 401. | `cabeceraBearerEstricta` exige `Bearer <token>` sin más espacios y da 401 antes de validar; sin ella, `requireBearerAuth` se quedaría con el segundo trozo y aceptaría ese caso. |
+| Textos de error HTTP | `error_description` del 401 de `/mcp` siempre «Authentication required»; los 400, 404 y 500, los de FastAPI y Starlette. | `error_description` con el motivo del SDK («Token no válido», «Missing Authorization header»…); los 400, 404 y 500, los de Express y `errorInesperado`. Los códigos de estado son los mismos. |
 
 ```mermaid
 flowchart LR
@@ -81,7 +90,9 @@ La estructura de `gestor-ts/src` sigue la del gestor de Python:
 
 | Ruta | Qué contiene |
 | --- | --- |
-| `servidor.ts` | El arranque: ajustes, esquema bajo el cerrojo consultivo y escucha en el puerto 8001 (variable `PUERTO`). |
+| `servidor.ts` | El punto de entrada de producción: llama a `arrancarGestor()`. |
+| `arranque.ts` | `arrancarGestor`, el arranque que comparten `servidor.ts` y `servidor-pruebas.ts`: ajustes, esquema bajo el cerrojo consultivo y escucha en el puerto 8001 (variable `PUERTO`). |
+| `servidor-pruebas.ts` y `base-de-test.ts` | Solo para pruebas y fuera de `dist/`: arranca con un JWKS falso y un embebedor determinista, y solo contra una base cuyo nombre contiene «test». |
 | `app.ts` | `crearApp`: monta las rutas y el middleware, sin abrir conexiones. |
 | `bandeja.ts` | `POST /bandeja`. |
 | `mcp/` | El servidor MCP y el `Llamante`. |
@@ -105,6 +116,7 @@ sequenceDiagram
     participant H as Herramienta
     participant P as Postgres
     C->>E: POST /mcp con Bearer
+    E->>E: cabecera Bearer y un token
     E->>B: comprobar el token
     B->>V: verificarTokenGestor
     V-->>B: Identidad o null
@@ -118,9 +130,12 @@ sequenceDiagram
     H-->>C: resultado o permiso_denegado
 ```
 
-Antes de llegar al transporte hay dos barreras más, en este orden: primero el token (401) y después una
+Antes de llegar al transporte hay tres barreras, en este orden: la forma de la cabecera
+(`cabeceraBearerEstricta`, 401 si no es `Bearer <token>`), el token (`requireBearerAuth`, 401) y una
 protección contra DNS rebinding (`seguridadDelTransporte`), que responde 421 si el `Host` no está en
-`GESTOR_HOSTS_PERMITIDOS` y 403 si llega una cabecera `Origin`.
+`GESTOR_HOSTS_PERMITIDOS` y 403 si llega una cabecera `Origin`. Si un error llega al manejador de Express
+con la respuesta ya empezada, `errorInesperado` corta la conexión en lugar de pasárselo a Express, que lo
+escribiría entero en la consola.
 
 Un permiso denegado devuelve un error de herramienta con el texto `permiso_denegado` y ningún dato. Un
 fallo inesperado devuelve `error_interno`: el mensaje de la excepción no sale ni al cliente ni al log,
@@ -131,7 +146,8 @@ porque podría contener argumentos o texto de un documento, y solo se registra e
 [`ValidadorEntra`](../gestor-ts/src/identidad/validador.ts) valida tokens de acceso v2 de Entra ID. `jose`
 comprueba la firma, y el resto de reglas las aplica el propio código, porque `jose` es más permisiva por
 defecto que PyJWT: acepta `aud` como lista y no mira si `iat` está en el futuro. El objetivo es que los
-dos gestores acepten y rechacen los mismos tokens.
+dos validadores acepten y rechacen los mismos tokens; en `/mcp`, además, el SDK rechaza un token en cuanto
+pasa su `exp`, sin margen (ver la tabla de diferencias de arriba).
 
 ```mermaid
 flowchart TD
@@ -172,9 +188,10 @@ son los del token de quien lo sube, nunca un dato de la petición.
 
 ## La paridad del PDF
 
-Los extractores de números de procedimiento y NIF y la extracción del texto tienen que dar el mismo
-resultado que en Python: si no, el mismo PDF produciría candidatos distintos según el gestor que lo
-reciba. Hay dos diferencias entre los lenguajes que el código resuelve de forma explícita:
+Los extractores de números de procedimiento y NIF tienen que dar exactamente el mismo resultado que en
+Python, y la extracción del texto, el mismo texto salvo espacios: si no, el mismo PDF produciría
+candidatos distintos según el gestor que lo reciba. Hay dos diferencias entre los lenguajes que el código
+resuelve de forma explícita:
 
 - `\b` de JavaScript es ASCII y el de Python es Unicode. En
   [`extractores.ts`](../gestor-ts/src/dominio/extractores.ts) se imita con lookarounds sobre letras,
@@ -191,13 +208,15 @@ flowchart LR
     json --> prueba["texto.test.ts<br/>vitest"]
     pdf --> unpdf["unpdf"]
     unpdf --> prueba
-    prueba --> res{"¿Mismo texto,<br/>mismos números y NIF?"}
+    prueba --> res{"¿Mismos números y NIF?<br/>¿Mismo texto salvo espacios?"}
 ```
 
 [`generar_paridad.py`](../gestor-ts/pruebas/generar_paridad.py) recorre los PDF de demostración, usa las
 funciones reales del backend (`extraer_texto`, `extraer_numeros_procedimiento`, `extraer_nifs`) y guarda
 lo que obtiene en [`paridad-pdf.json`](../gestor-ts/pruebas/paridad-pdf.json). Las pruebas de
-`gestor-ts/src/dominio/texto.test.ts` cargan ese fichero y comparan con lo que extrae `unpdf`.
+`gestor-ts/src/dominio/texto.test.ts` cargan ese fichero y comparan con lo que extrae `unpdf`: los números
+de procedimiento y los NIF, exactos; el texto, igual después de juntar cada tramo de blancos en un solo
+espacio, porque `unpdf` y `pypdf` no colocan igual los saltos de línea y los espacios.
 
 > [!IMPORTANT]
 > `paridad-pdf.json` es una fotografía de lo que hacía Python cuando se generó. Si cambian los PDF de
@@ -220,15 +239,17 @@ instala solo las de producción, copia lo compilado y el esquema `backend/sql/00
 (`ESQUEMA_SQL=/app/sql/001_esquema.sql`) y ejecuta `node dist/servidor.js` con el usuario `node`, en el
 puerto 8001.
 
-Al arrancar, [`servidor.ts`](../gestor-ts/src/servidor.ts) hace lo mismo que el gestor de Python:
+Al arrancar, `arrancarGestor` (en [`arranque.ts`](../gestor-ts/src/arranque.ts), al que llama
+[`servidor.ts`](../gestor-ts/src/servidor.ts)) hace lo mismo que el gestor de Python:
 
 1. Lee los ajustes (`leerAjustes`) con las mismas variables y valores por defecto que `config.py`.
 2. Con `PROVEEDOR_IA=azure`, se niega a arrancar si hay una clave o un token de Azure OpenAI en el
    entorno (`comprobarConfigAzure`), como en el ADR [0005](adr/0005-proveedor-de-ia-intercambiable.md).
-3. Aplica el esquema (idempotente) dentro de un cerrojo consultivo no bloqueante
+3. Aplica el esquema `001_esquema.sql` (idempotente) dentro de un cerrojo consultivo no bloqueante
    (`pg_try_advisory_lock` en bucle, con la misma clave que en Python), para que API, worker y gestor
    no se pisen al arrancar a la vez.
-4. Escucha, y cierra el servidor y el pool al recibir `SIGTERM` o `SIGINT`.
+4. Escucha, y cierra el servidor y el pool al recibir `SIGTERM` o `SIGINT`. Si algo falla antes de
+   escuchar, sale con código 1 y escribe solo el mensaje del error.
 
 Los embeddings de la consulta de búsqueda se calculan con Ollama (`nomic-embed-text`, con el prefijo
 `search_query: `) o con Azure OpenAI con token de Entra y sin clave. En los dos casos el vector tiene 768
@@ -237,23 +258,34 @@ dimensiones; si no, falla.
 ## La prueba con el cliente Python
 
 El agente no cambia, así que la prueba más exigente es usar su propio cliente contra el gestor nuevo.
-[`interop_cliente_python.py`](../gestor-ts/pruebas/interop_cliente_python.py) arranca un servidor de
-pruebas de TypeScript (con un JWKS falso y un embebedor determinista; no se usa nunca en producción) y,
-con el entorno de `backend/`, crea un `ClienteGestor` real y comprueba:
+[`interop_cliente_python.py`](../gestor-ts/pruebas/interop_cliente_python.py) arranca
+`servidor-pruebas.ts` (con un JWKS falso y un embebedor determinista; no se usa nunca en producción), carga
+los datos con el repositorio de Python y, con el entorno de `backend/`, crea un `ClienteGestorMCP` real
+sin tocarlo. Hace 13 comprobaciones, en este orden:
 
-- `leer_documento` como agente;
-- `buscar_expedientes`, con los candidatos esperados;
-- `describir_expedientes`;
-- `archivar_documento` como persona, con un token OBO;
-- `archivar_documento` como agente, que tiene que dar `PermisoDenegado`.
+1. `leer_documento` como agente.
+2. `leer_documento` como persona del grupo.
+3. `leer_documento` como persona de otro grupo: `PermisoDenegado`.
+4. `buscar_expedientes` con coincidencia exacta y filtro de grupos.
+5. `buscar_expedientes` por similitud.
+6. `describir_expedientes` como agente.
+7. `describir_expedientes` como persona.
+8. `archivar_documento` como agente: `PermisoDenegado`.
+9. `archivar_documento` como persona, con un token OBO.
+10. `archivar_documento` otra vez: `ya_estaba`.
+11. `archivar_documento` en otro expediente: `ErrorGestor`.
+12. Un token no válido: `ErrorGestor`.
+13. `POST /bandeja` con httpx y el token de la persona, como `_enviar_a_bandeja` de la API: 201 y un uuid.
 
 Si algo no cuadra por el transporte, se corrige el servidor de TypeScript, nunca el cliente de Python.
 
 Aparte, `gestor-ts` tiene sus propias pruebas con vitest, que usan una base de datos real
-(`DATABASE_URL_TEST`; por defecto, `expedientes_test` en el puerto 5433) y se ejecutan con
-`make tests-ts`. Cubren la validación del token, la matriz de permisos de las herramientas, la bandeja,
-el repositorio, los extractores, los embeddings y la paridad del PDF. La puerta de calidad y la CI tienen
-un job `gestor-ts` con la comprobación de tipos, ESLint y estas pruebas.
+(`DATABASE_URL_TEST`; por defecto, `expedientes_test_ts` en el puerto 5433). Cubren la validación del
+token, la matriz de permisos de las herramientas, la bandeja, el repositorio, los extractores, los
+embeddings y la paridad del PDF. `make tests-ts` ejecuta las dos cosas. La puerta de calidad ejecuta la
+comprobación de tipos, ESLint y el vitest del gestor TS (pasos 7 a 9), y la CI hace lo mismo en el job
+`gestor-ts`, más el `build`. La prueba de interoperabilidad no entra en ninguna de las dos (ver
+[Calidad, tests y CI](14-calidad-tests-y-ci.md)).
 
 ## Limitaciones
 
@@ -263,13 +295,17 @@ un job `gestor-ts` con la comprobación de tipos, ESLint y estas pruebas.
 | `unpdf` y `pypdf` no son el mismo extractor. | La paridad se comprueba con los 12 PDF de demostración, no con cualquier PDF: otro documento podría dar un texto algo distinto. |
 | `paridad-pdf.json` se genera a mano. | Si se olvida regenerarlo, la prueba compara contra una versión antigua de Python. |
 | El gestor en TypeScript no se despliega en Azure con los scripts actuales. | Sigue siendo una alternativa para local y para las pruebas. |
+| Solo aplica `backend/sql/001_esquema.sql` (o el fichero de `ESQUEMA_SQL`). | El de Python aplica en orden todos los `backend/sql/*.sql`. Hoy solo hay uno, pero un segundo fichero de esquema no llegaría al gestor en TypeScript sin cambiar `db.ts` y el `Dockerfile`. |
 
 ## Dónde está en el código
 
 | Fichero | Qué contiene |
 | --- | --- |
-| [`gestor-ts/src/servidor.ts`](../gestor-ts/src/servidor.ts) | El arranque, el cerrojo de la base y la parada ordenada. |
-| [`gestor-ts/src/app.ts`](../gestor-ts/src/app.ts) | `crearApp`: rutas, `requireBearerAuth`, protección del transporte y el manejador MCP sin sesión. |
+| [`gestor-ts/src/servidor.ts`](../gestor-ts/src/servidor.ts) | El punto de entrada de producción. |
+| [`gestor-ts/src/arranque.ts`](../gestor-ts/src/arranque.ts) | `arrancarGestor`: ajustes, el cerrojo de la base, la escucha y la parada ordenada. |
+| [`gestor-ts/src/servidor-pruebas.ts`](../gestor-ts/src/servidor-pruebas.ts) | El arranque solo para pruebas, con JWKS falso y embebedor determinista. |
+| [`gestor-ts/src/base-de-test.ts`](../gestor-ts/src/base-de-test.ts) | `comprobarBaseDeTest`: que el nombre de la base contenga «test». |
+| [`gestor-ts/src/app.ts`](../gestor-ts/src/app.ts) | `crearApp`: rutas, `cabeceraBearerEstricta`, `requireBearerAuth`, protección del transporte, el manejador MCP sin sesión y `errorInesperado`. |
 | [`gestor-ts/src/bandeja.ts`](../gestor-ts/src/bandeja.ts) | `POST /bandeja`: token, límite de 10 MB, nombre seguro y extracción. |
 | [`gestor-ts/src/mcp/servidor-mcp.ts`](../gestor-ts/src/mcp/servidor-mcp.ts) | Las cuatro herramientas y sus permisos. |
 | [`gestor-ts/src/mcp/llamante.ts`](../gestor-ts/src/mcp/llamante.ts) | El `Llamante` inmutable y `llamanteDe`. |
@@ -279,7 +315,7 @@ un job `gestor-ts` con la comprobación de tipos, ESLint y estas pruebas.
 | [`gestor-ts/src/dominio/extractores.ts`](../gestor-ts/src/dominio/extractores.ts) | Números de procedimiento y NIF. |
 | [`gestor-ts/src/dominio/embeddings.ts`](../gestor-ts/src/dominio/embeddings.ts) | Embeddings con Ollama o Azure OpenAI. |
 | [`gestor-ts/pruebas/generar_paridad.py`](../gestor-ts/pruebas/generar_paridad.py) | Genera `paridad-pdf.json` con el código de Python. |
-| [`gestor-ts/pruebas/interop_cliente_python.py`](../gestor-ts/pruebas/interop_cliente_python.py) | La prueba con el `ClienteGestor` real. |
+| [`gestor-ts/pruebas/interop_cliente_python.py`](../gestor-ts/pruebas/interop_cliente_python.py) | La prueba con el `ClienteGestorMCP` real: 13 comprobaciones. |
 | [`gestor-ts/Dockerfile`](../gestor-ts/Dockerfile) | La imagen en dos etapas. |
 | [`docker-compose.ts.yml`](../docker-compose.ts.yml) | Sustituye el servicio `gestor` por el de TypeScript. |
 

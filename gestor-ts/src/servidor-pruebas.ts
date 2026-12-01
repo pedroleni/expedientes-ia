@@ -16,6 +16,7 @@
 import { readFileSync } from "node:fs";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { arrancarGestor } from "./arranque.js";
+import { comprobarBaseDeTest } from "./base-de-test.js";
 import { leerAjustes } from "./config.js";
 import { DIMENSION, type Embebedor } from "./dominio/embeddings.js";
 import { ValidadorEntra } from "./identidad/validador.js";
@@ -34,20 +35,6 @@ const embebedorDeterminista: Embebedor = () => {
   vector[EJE_DE_LA_CONSULTA] = 1;
   return Promise.resolve(vector);
 };
-
-/** Con tokens falsos solo se atiende una base de test: su nombre tiene que contener «test». */
-function comprobarBaseDeTest(databaseUrl: string): void {
-  let base: string;
-  try {
-    base = new URL(databaseUrl).pathname.slice(1);
-  } catch {
-    // Sin la URL en el mensaje: lleva la contraseña.
-    throw new Error("DATABASE_URL no es una URL válida");
-  }
-  if (!base.includes("test")) {
-    throw new Error("solo se arranca contra una base de test (su nombre tiene que contener «test»)");
-  }
-}
 
 if (process.env.NODE_ENV === "production") {
   console.error("servidor-pruebas.ts no se arranca con NODE_ENV=production");

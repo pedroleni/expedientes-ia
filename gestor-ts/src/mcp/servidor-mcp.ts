@@ -20,7 +20,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type pg from "pg";
 import { z } from "zod";
 import type { Embebedor } from "../dominio/embeddings.js";
-import { MAX_CANDIDATOS, type Candidato } from "../dominio/modelos.js";
+import { MAX_CANDIDATOS, TIPOS_DOCUMENTO, type Candidato, type TipoDocumento } from "../dominio/modelos.js";
 import { DocumentoYaArchivado, archivar, buscarExpedientes, describirExpedientes, obtenerDocumento } from "../dominio/repositorio.js";
 import { crearRegistro } from "../registro.js";
 import { Llamante, llamanteDe } from "./llamante.js";
@@ -36,18 +36,6 @@ export const YA_ARCHIVADO_EN_OTRO = "ya_archivado_en_otro_expediente";
 export const ERROR_INTERNO = "error_interno";
 export const MAX_IDS = 50;
 const VERSION_SERVIDOR = "1.0.0";
-
-const TIPOS_DOCUMENTO = [
-  "demanda",
-  "contestacion",
-  "sentencia",
-  "auto",
-  "providencia",
-  "diligencia",
-  "escrito",
-  "contrato",
-  "otro",
-] as const;
 
 // Salidas estructuradas de las herramientas, con los mismos campos que los modelos de Python.
 
@@ -229,7 +217,7 @@ export function crearServidorMcp(deps: DependenciasMcp): McpServer {
     herramienta(
       "archivar_documento",
       async (
-        argumentos: { documento_id: string; expediente_id: string; tipo_documento: (typeof TIPOS_DOCUMENTO)[number] },
+        argumentos: { documento_id: string; expediente_id: string; tipo_documento: TipoDocumento },
         llamante,
       ) => {
         if (llamante === null || !llamante.esPersona) return denegado("archivar_documento", llamante);
