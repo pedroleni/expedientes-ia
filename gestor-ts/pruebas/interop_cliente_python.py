@@ -62,9 +62,11 @@ from tests.identidad.claves_prueba import (  # noqa: E402
 URL_TEST = os.environ.get(
     "DATABASE_URL_TEST", "postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts"
 )
-BASE_DE_LA_DEMO = "expedientes"
+# Solo se vacían tablas de una base de test: su nombre tiene que contener esto.
+MARCA_BASE_DE_TEST = "test"
 PLAZO_ARRANQUE_S = 60
 PAUSA_ARRANQUE_S = 0.2
+PLAZO_PARADA_S = 10
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,15 @@ def arrancar_gestor_ts(puerto: int, jwks: Path, log: Path) -> subprocess.Popen[b
             stdout=salida,
             stderr=subprocess.STDOUT,
         )
+
+
+def parar(proceso: subprocess.Popen[bytes]) -> None:
+    proceso.terminate()
+    try:
+        proceso.wait(timeout=PLAZO_PARADA_S)
+    except subprocess.TimeoutExpired:
+        proceso.kill()
+        proceso.wait()
 
 
 def esperar_salud(proceso: subprocess.Popen[bytes], url: str) -> None:
@@ -297,8 +308,10 @@ async def comprobar(url: str, clave: ClaveDePrueba) -> list[str]:
 
 
 def main() -> int:
-    if urlparse(URL_TEST).path.lstrip("/") == BASE_DE_LA_DEMO:
-        raise SystemExit("La prueba vacía las tablas: no se ejecuta contra la base de la demo")
+    if MARCA_BASE_DE_TEST not in urlparse(URL_TEST).path.lstrip("/"):
+        raise SystemExit(
+            "La prueba vacía las tablas: solo se ejecuta contra una base con «test» en el nombre"
+        )
     clave = ClaveDePrueba()
     puerto = puerto_libre()
     url = f"http://127.0.0.1:{puerto}"
@@ -308,17 +321,18 @@ def main() -> int:
         try:
             esperar_salud(proceso, url)
             fallos = asyncio.run(comprobar(url, clave))
-        except RuntimeError as exc:
-            print(f"FALLA  arranque del gestor TS: {exc}")
-            fallos = ["arranque"]
+        except Exception as exc:
+            # De los errores ajenos solo el tipo: el de psycopg, por ejemplo, puede llevar la URL de la base.
+            detalle = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+            print(f"FALLA  preparación de la prueba: {detalle}")
+            fallos = ["preparación"]
         finally:
-            proceso.terminate()
-            proceso.wait(timeout=10)
+            parar(proceso)
         if fallos:
             # El log del gestor no lleva tokens ni texto de documentos.
             print("\n--- log del gestor TS ---\n" + log.read_text(encoding="utf-8", errors="replace"))
     if fallos:
-        print(f"\nInteroperabilidad en rojo: fallan {len(fallos)} de {len(COMPROBACIONES)} comprobaciones.")
+        print(f"\nInteroperabilidad en rojo: falla {', '.join(fallos)}.")
         return 1
     print(f"\nInteroperabilidad en verde: {len(COMPROBACIONES)} comprobaciones con el cliente Python real.")
     return 0

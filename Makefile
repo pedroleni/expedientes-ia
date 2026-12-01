@@ -21,6 +21,7 @@ URL_TEST_TS = postgresql://expedientes:expedientes@localhost:5433/expedientes_te
 tests-ts:
 	docker compose up -d --wait postgres
 	bash scripts/base-test-ts.sh
+	test -d gestor-ts/node_modules || (cd gestor-ts && npm ci)
 	cd gestor-ts && DATABASE_URL_TEST=$(URL_TEST_TS) npx vitest run
 	cd backend && DATABASE_URL_TEST=$(URL_TEST_TS) uv run python ../gestor-ts/pruebas/interop_cliente_python.py
 

@@ -7,6 +7,9 @@ set -euo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # El gestor TS usa su propia base de test, para no pisarse con la del backend.
 URL_TEST_TS="${DATABASE_URL_TEST_TS:-postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts}"
+# El nombre de la base es lo que va tras la última barra, sin parámetros.
+BASE_TEST_TS="${URL_TEST_TS##*/}"
+BASE_TEST_TS="${BASE_TEST_TS%%\?*}"
 fallos=()
 resumen=()
 
@@ -25,7 +28,7 @@ paso() {
 
 # El pytest del backend y el vitest del gestor TS necesitan Postgres.
 if docker compose -f "${RAIZ}/docker-compose.yml" up -d --wait postgres; then
-  bash "${RAIZ}/scripts/base-test-ts.sh" || echo "Aviso: no se pudo crear la base de test del gestor TS."
+  bash "${RAIZ}/scripts/base-test-ts.sh" "${BASE_TEST_TS}" || echo "Aviso: no se pudo crear la base de test del gestor TS."
 else
   echo "Aviso: no se pudo levantar Postgres; el pytest y el vitest del gestor TS pueden fallar."
 fi

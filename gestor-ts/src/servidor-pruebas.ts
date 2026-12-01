@@ -35,6 +35,20 @@ const embebedorDeterminista: Embebedor = () => {
   return Promise.resolve(vector);
 };
 
+/** Con tokens falsos solo se atiende una base de test: su nombre tiene que contener «test». */
+function comprobarBaseDeTest(databaseUrl: string): void {
+  let base: string;
+  try {
+    base = new URL(databaseUrl).pathname.slice(1);
+  } catch {
+    // Sin la URL en el mensaje: lleva la contraseña.
+    throw new Error("DATABASE_URL no es una URL válida");
+  }
+  if (!base.includes("test")) {
+    throw new Error("solo se arranca contra una base de test (su nombre tiene que contener «test»)");
+  }
+}
+
 if (process.env.NODE_ENV === "production") {
   console.error("servidor-pruebas.ts no se arranca con NODE_ENV=production");
   process.exit(1);
@@ -42,6 +56,7 @@ if (process.env.NODE_ENV === "production") {
 
 try {
   const ajustes = leerAjustes();
+  comprobarBaseDeTest(ajustes.databaseUrl);
   const validador = new ValidadorEntra(ajustes.entraTenantId, ajustes.gestorClientId, {
     jwks: createLocalJWKSet(jwksDelFichero()),
   });
