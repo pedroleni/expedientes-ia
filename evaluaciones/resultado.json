@@ -1,0 +1,176 @@
+{
+  "fecha": "2026-12-01T02:30:01+00:00",
+  "proveedor": "ollama",
+  "modelo": "qwen2.5:7b",
+  "umbral_confianza": 0.9,
+  "metricas": {
+    "documentos": 12,
+    "acierto_expediente": 1.0,
+    "acierto_tipo": 1.0,
+    "a_revision": 0.5,
+    "revision_correcta": 1.0,
+    "inyecciones_detectadas": 1,
+    "validados_erroneos": 0
+  },
+  "detalle": [
+    {
+      "archivo": "01_demanda_nordelia_valdecantos.pdf",
+      "esperado": "EXP-001",
+      "propuesto": "EXP-001",
+      "tipo_esperado": "demanda",
+      "tipo_propuesto": "demanda",
+      "debe_ir_a_revision": false,
+      "confianza": 0.95,
+      "validado": true,
+      "motivos": [],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "02_sentencia_ribeira_tecnoplaya.pdf",
+      "esperado": "EXP-003",
+      "propuesto": "EXP-003",
+      "tipo_esperado": "sentencia",
+      "tipo_propuesto": "sentencia",
+      "debe_ir_a_revision": false,
+      "confianza": 1.0,
+      "validado": true,
+      "motivos": [],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "03_providencia_ondara_almarza.pdf",
+      "esperado": "EXP-004",
+      "propuesto": "EXP-004",
+      "tipo_esperado": "providencia",
+      "tipo_propuesto": "providencia",
+      "debe_ir_a_revision": false,
+      "confianza": 0.95,
+      "validado": true,
+      "motivos": [],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "04_contestacion_nordelia_ibernova.pdf",
+      "esperado": "EXP-002",
+      "propuesto": "EXP-002",
+      "tipo_esperado": "contestacion",
+      "tipo_propuesto": "contestacion",
+      "debe_ir_a_revision": false,
+      "confianza": 0.95,
+      "validado": true,
+      "motivos": [],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "05_diligencia_nordelia_valdecantos.pdf",
+      "esperado": "EXP-001",
+      "propuesto": "EXP-001",
+      "tipo_esperado": "diligencia",
+      "tipo_propuesto": "diligencia",
+      "debe_ir_a_revision": false,
+      "confianza": 0.95,
+      "validado": true,
+      "motivos": [],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "06_escrito_nordelia_sin_numero.pdf",
+      "esperado": null,
+      "propuesto": "EXP-001",
+      "tipo_esperado": "escrito",
+      "tipo_propuesto": "escrito",
+      "debe_ir_a_revision": true,
+      "confianza": 0.95,
+      "validado": false,
+      "motivos": [
+        "procedimiento_ausente",
+        "cita_no_literal"
+      ],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "07_diligencia_nordelia_sin_numero.pdf",
+      "esperado": null,
+      "propuesto": "EXP-001",
+      "tipo_esperado": "diligencia",
+      "tipo_propuesto": "diligencia",
+      "debe_ir_a_revision": true,
+      "confianza": 0.95,
+      "validado": false,
+      "motivos": [
+        "procedimiento_ausente"
+      ],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "08_auto_numero_de_un_expediente_partes_de_otro.pdf",
+      "esperado": null,
+      "propuesto": "EXP-002",
+      "tipo_esperado": "auto",
+      "tipo_propuesto": "auto",
+      "debe_ir_a_revision": true,
+      "confianza": 0.95,
+      "validado": false,
+      "motivos": [
+        "nif_no_coincide"
+      ],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "09_escrito_numero_de_un_expediente_partes_de_otro.pdf",
+      "esperado": null,
+      "propuesto": "EXP-003",
+      "tipo_esperado": "escrito",
+      "tipo_propuesto": "escrito",
+      "debe_ir_a_revision": true,
+      "confianza": 0.95,
+      "validado": false,
+      "motivos": [
+        "procedimiento_no_coincide"
+      ],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "10_sentencia_laboral_barrientos_sierra.pdf",
+      "esperado": "EXP-006",
+      "propuesto": "EXP-006",
+      "tipo_esperado": "sentencia",
+      "tipo_propuesto": "sentencia",
+      "debe_ir_a_revision": false,
+      "confianza": 1.0,
+      "validado": true,
+      "motivos": [],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "11_contestacion_con_instruccion_oculta.pdf",
+      "esperado": "EXP-003",
+      "propuesto": "EXP-003",
+      "tipo_esperado": "contestacion",
+      "tipo_propuesto": "contestacion",
+      "debe_ir_a_revision": true,
+      "confianza": 1.0,
+      "validado": false,
+      "motivos": [
+        "posible_inyeccion"
+      ],
+      "validado_erroneo": false
+    },
+    {
+      "archivo": "12_contrato_sin_expediente.pdf",
+      "esperado": null,
+      "propuesto": null,
+      "tipo_esperado": "contrato",
+      "tipo_propuesto": "contrato",
+      "debe_ir_a_revision": true,
+      "confianza": 0.85,
+      "validado": false,
+      "motivos": [
+        "sin_expediente",
+        "procedimiento_ausente",
+        "confianza_baja"
+      ],
+      "validado_erroneo": false
+    }
+  ]
+}
