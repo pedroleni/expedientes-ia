@@ -58,6 +58,30 @@ function verificador(validador: ValidadorEntra, apiClientId: string): OAuthToken
   };
 }
 
+/**
+ * Lo que acepta el `BearerAuthBackend` de Python: `Bearer`, un espacio y el token entero, sin más
+ * espacios. `requireBearerAuth` se queda con el segundo trozo y descarta el resto, así que
+ * «Bearer <token> basura» pasaría; aquí da 401 antes de llegar a él.
+ */
+const CABECERA_BEARER = /^Bearer [^ ]+$/i;
+
+function cabeceraBearerEstricta(urlMetadatos: string): express.RequestHandler {
+  return (peticion, respuesta, siguiente) => {
+    const cabecera = peticion.headers.authorization;
+    if (cabecera === undefined || CABECERA_BEARER.test(cabecera)) {
+      siguiente();
+      return;
+    }
+    // La misma respuesta que da `requireBearerAuth` a una cabecera mal formada.
+    const error = new InvalidTokenError("Invalid Authorization header format, expected 'Bearer TOKEN'");
+    respuesta.set(
+      "WWW-Authenticate",
+      `Bearer error="${error.errorCode}", error_description="${error.message}", resource_metadata="${urlMetadatos}"`,
+    );
+    respuesta.status(401).json(error.toResponseObject());
+  };
+}
+
 /** Un host permitido coincide exacto o, si acaba en `:*`, con cualquier puerto (como el SDK de Python). */
 function hostPermitido(host: string | undefined, permitidos: readonly string[]): boolean {
   if (!host) return false;
@@ -166,6 +190,7 @@ export function crearApp(deps: Dependencias): express.Express {
   // Como en Python: primero el token (401) y después el Host y el Origin del transporte.
   app.all(
     RUTA_MCP,
+    cabeceraBearerEstricta(urlMetadatos),
     requireBearerAuth({ verifier: verificador(validador, ajustes.apiClientId), resourceMetadataUrl: urlMetadatos }),
     seguridadDelTransporte(ajustes.gestorHostsPermitidos),
   );

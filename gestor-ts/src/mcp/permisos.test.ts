@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import type pg from "pg";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -441,6 +442,30 @@ describe("tokens", () => {
     const respuesta = await postMcp(await tokenAgente(clave, { roles: [] }));
 
     expect(respuesta.status).toBe(401);
+  });
+
+  it("cabecera con algo detrás del token 401", async () => {
+    // El token es válido, pero como en Python todo lo que va detrás de «Bearer » es el token.
+    const token = await tokenAgente(clave);
+
+    const respuesta = await postMcp(`${token} basura`);
+
+    expect(respuesta.status).toBe(401);
+    expect(respuesta.headers["www-authenticate"]).toContain('error="invalid_token"');
+    expect(respuesta.headers["www-authenticate"]).toContain(
+      `resource_metadata="${getOAuthProtectedResourceMetadataUrl(new URL(AJUSTES.gestorUrlRecurso))}"`,
+    );
+  });
+
+  it("el esquema Bearer no distingue mayúsculas", async () => {
+    const respuesta = await request(crearApp(dependencias()))
+      .post("/mcp")
+      .set("Host", HOST_GESTOR)
+      .set("Accept", "application/json, text/event-stream")
+      .set("Authorization", `bearer ${await tokenAgente(clave)}`)
+      .send(LISTAR_HERRAMIENTAS);
+
+    expect(respuesta.status).toBe(200);
   });
 
   it("el token no aparece en logs ni respuestas", async () => {
