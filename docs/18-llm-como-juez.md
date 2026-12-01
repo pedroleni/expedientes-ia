@@ -302,7 +302,7 @@ El código del juez es el mismo en los dos casos; cambia el proveedor.
 | Cómo se ejecuta | `make evals-juez` | `bash scripts/azure-subir.sh`, que lo ejecuta antes de la fase 2 del despliegue (o `SOLO_EVALUAR=1` para ensayarlo) |
 | Base de la evaluación | `expedientes_eval` en el Postgres local de Docker, con embeddings de Ollama | `expedientes_eval_azure` en el mismo Postgres local, con embeddings de Azure (no la base de Azure) |
 | Resultado | `evaluaciones/resultado.json` | `evaluaciones/resultado-azure.json` |
-| Duración | Depende del equipo: un modelo de 12 000 millones de parámetros en local es lento | Unos dos minutos |
+| Duración | Unos siete minutos en un portátil (406 s en la última ejecución): un modelo de 12 000 millones de parámetros en local es lento | Unos dos minutos |
 | Orden de magnitud del coste | Ninguno por uso (el modelo corre en el propio equipo) | Unos 15 céntimos por evaluación |
 
 Cada evaluación con juez hace 32 llamadas al juez: una por documento (12) y otra por par de calibración
