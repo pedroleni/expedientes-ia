@@ -32,6 +32,28 @@ Se separan las identidades:
 - El rol `Documentos.ArchivarValidado` se define en Entra pero no se asigna a nadie: queda reservado para
   el archivado automático de la hoja de ruta, que tendría una identidad aparte.
 
+## Esquema
+
+```mermaid
+flowchart LR
+    subgraph agente["Agente: worker"]
+        cc["Token de client credentials<br/>roles = Documentos.Leer"]
+    end
+    subgraph persona["Persona: Ana"]
+        obo["Token OBO<br/>scp = Documentos.Gestionar<br/>groups = sus equipos"]
+    end
+
+    subgraph gestor["Gestor documental"]
+        leer["leer_documento<br/>buscar_expedientes<br/>describir_expedientes"]
+        archivar["archivar_documento"]
+    end
+
+    cc -->|"permitido"| leer
+    cc -.->|"permiso_denegado"| archivar
+    obo -->|"leer y describir solo lo de sus grupos<br/>(buscar le está denegado)"| leer
+    obo -->|"si el expediente es de sus grupos<br/>y de los del documento"| archivar
+```
+
 ## Alternativas consideradas
 
 - **Una sola identidad de aplicación con lectura y escritura.** Más simple, pero el agente podría archivar

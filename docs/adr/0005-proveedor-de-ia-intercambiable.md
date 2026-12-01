@@ -25,6 +25,23 @@ se filtran, caducan y rotan mal.
 - Los dos proveedores producen vectores de 768 dimensiones, las del esquema (`vector(768)`).
 - Las trazas de LangSmith van desactivadas en `.env.example` (`LANGSMITH_TRACING=false`).
 
+## Esquema
+
+```mermaid
+flowchart TD
+    ajuste{"PROVEEDOR_IA"}
+    ajuste -->|"ollama, por defecto"| ollama["ChatOllama con qwen2.5:7b<br/>y nomic-embed-text<br/>en la propia máquina"]
+    ajuste -->|"azure"| comprobar{"comprobar_config_azure<br/>al arrancar"}
+    comprobar -->|"hay AZURE_OPENAI_API_KEY<br/>o AZURE_OPENAI_AD_TOKEN,<br/>o falta el endpoint o un despliegue"| parar["ErrorConfiguracionIA<br/>el servicio no arranca"]
+    comprobar -->|"configuración correcta"| credencial{"¿AZURE_CLIENT_ID_IDENTIDAD?"}
+    credencial -->|"sí"| mi["ManagedIdentityCredential"]
+    credencial -->|"no"| dac["DefaultAzureCredential"]
+    mi --> aoai["AzureChatOpenAI y embeddings<br/>con token Bearer, sin clave"]
+    dac --> aoai
+    ollama --> vectores["Vectores de 768 dimensiones<br/>los del esquema"]
+    aoai --> vectores
+```
+
 ## Alternativas consideradas
 
 - **Solo Azure OpenAI.** Obligaría a tener cuenta y red para desarrollar y a enviar texto de

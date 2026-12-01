@@ -10,6 +10,11 @@ dónde archivarlo, con las citas literales que lo justifican. El código comprue
 deterministas y deja el documento en una bandeja de revisión. Archivar solo ocurre cuando una persona
 aprueba, corrige o rechaza con su propia identidad de Entra ID.
 
+> **Documentación completa, con diagramas:** [`docs/`](docs/README.md). Explica la arquitectura, el
+> funcionamiento paso a paso, el agente y la pausa humana, la identidad con Entra ID y On-Behalf-Of, el
+> servidor MCP, la seguridad, los datos, la API, el frontend, el desarrollo en local, el despliegue en
+> Azure, la calidad y cómo se construyó con IA.
+
 ## Arquitectura
 
 ```

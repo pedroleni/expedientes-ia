@@ -31,6 +31,27 @@ no se persiste.
   `checkpoints`, `checkpoint_writes`, `checkpoint_blobs`, `app.hilos`, `app.auditoria` y en los logs. Otro
   (`test_logs_y_checkpoints_sin_tokens_ni_texto`) lo repite a través de la API.
 
+## Esquema
+
+```mermaid
+flowchart LR
+    decision["POST /hilos/id/decision<br/>con el token de la persona"] --> obo["La API pide el OBO<br/>a Entra ID"]
+    obo --> reanudar["reanudar(grafo, id, decisión, obo)"]
+
+    reanudar -->|"context = Contexto(token_obo)"| contexto["Contexto de ejecución<br/>solo en memoria"]
+    reanudar -->|"configurable = thread_id"| config["configurable<br/>se copia a los metadatos"]
+    contexto --> nodo["archivar_con_obo<br/>usa el token y lo olvida"]
+
+    subgraph postgres["Postgres: lo que se persiste"]
+        cp[("checkpoints<br/>checkpoint_writes<br/>checkpoint_blobs")]
+        app[("app.hilos<br/>app.auditoria")]
+    end
+
+    config --> cp
+    nodo -->|"ids, enumerados, puntuaciones,<br/>posiciones; nunca el token"| cp
+    nodo --> app
+```
+
 ## Alternativas consideradas
 
 - **Guardar el token en el estado y reutilizarlo al reanudar.** Caduca antes de que una persona revise

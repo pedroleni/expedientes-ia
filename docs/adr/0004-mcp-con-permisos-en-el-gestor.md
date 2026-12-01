@@ -29,6 +29,27 @@ se comporte bien.
 - Un permiso denegado devuelve `permiso_denegado` sin datos; a una persona no se le dice si un documento
   existe si no es de sus grupos.
 
+## Esquema
+
+Lo que decide el gestor en cada llamada MCP:
+
+```mermaid
+flowchart TD
+    llamada["Llamada MCP<br/>con Authorization: Bearer"] --> verificar{"VerificadorEntra<br/>firma, emisor, audiencia,<br/>tenant, caducidad y,<br/>si es de aplicación, azp"}
+    verificar -->|"no válido"| e401["401<br/>no llega a ninguna herramienta"]
+    verificar -->|"válido"| quien{"¿Quién llama?"}
+    quien -->|"token de aplicación<br/>pedido por la API (azp)<br/>con Documentos.Leer"| agente["Agente"]
+    quien -->|"token delegado<br/>con Documentos.Gestionar"| persona["Persona"]
+    agente -->|"leer, buscar, describir"| grupos_doc["Leer y describir, sin filtro de grupo<br/>Buscar, solo en los grupos<br/>guardados con el documento"]
+    agente -->|"archivar"| denegado["permiso_denegado<br/>sin datos"]
+    quien -->|"ninguno de los dos"| denegado
+    persona -->|"leer, describir, archivar"| grupos_persona{"¿Es de sus grupos?"}
+    persona -->|"buscar"| denegado
+    grupos_persona -->|"sí"| ok["Resultado de la herramienta"]
+    grupos_persona -->|"no (al describir,<br/>se omite sin error)"| denegado
+    grupos_doc --> ok
+```
+
 ## Alternativas consideradas
 
 - **API REST directa del gestor.** Es viable y los permisos serían los mismos, pero el agente tendría que

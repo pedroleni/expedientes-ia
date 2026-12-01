@@ -36,6 +36,34 @@ del worker, y reanudar con la decisión sin repetir los pasos ya hechos.
   los serializa. No se usa `pg_advisory_lock` porque una espera bloqueante podía provocar un ciclo con el
   `CREATE INDEX CONCURRENTLY` del checkpointer que Postgres no detecta.
 
+## Esquema
+
+El grafo, con la pausa en `revision_humana`:
+
+```mermaid
+flowchart LR
+    inicio(["START"]) --> leer["leer_documento"] --> buscar["buscar_candidatos"] --> proponer["proponer"]
+    proponer --> validar["validar"] --> preparar["preparar_revision"] --> revision{{"revision_humana<br/>interrupt()"}}
+    revision -->|"aprobar o corregir"| archivar["archivar_con_obo"] --> fin(["END"])
+    revision -->|"rechazar"| cerrar["cerrar_rechazado"] --> fin
+```
+
+Los estados del hilo en `app.hilos`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> procesando: la API crea el hilo y el trabajo
+    procesando --> pendiente_revision: el worker llega a interrupt()
+    procesando --> error: falla el agente
+    pendiente_revision --> decidiendo: reserva atómica de la API
+    decidiendo --> archivado: aprobar o corregir
+    decidiendo --> rechazado: rechazar
+    decidiendo --> pendiente_revision: algo falla y se libera
+    decidiendo --> decidiendo: la reserva caduca a los 5 minutos y otra petición la toma
+    archivado --> [*]
+    rechazado --> [*]
+```
+
 ## Alternativas consideradas
 
 - **Cola de mensajes con una tabla de estados hecha a mano.** Habría que reinventar la serialización del
