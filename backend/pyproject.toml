@@ -19,6 +19,9 @@ dependencies = [
     "httpx>=0.28",
     "pypdf>=7",
     "fpdf2>=2.9",
+    "langchain-openai>=1.8.5",
+    "azure-identity>=1.27.0",
+    "openai<3",
 ]
 
 [dependency-groups]

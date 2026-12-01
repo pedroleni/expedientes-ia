@@ -5,7 +5,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from expedientes.agente.cliente_gestor import ClienteGestorMCP
 from expedientes.agente.grafo import Servicios, preparar_checkpointer
-from expedientes.agente.proponedor import ProponedorOllama
+from expedientes.agente.proponedor import crear_proponedor
 from expedientes.config import Ajustes
 from expedientes.db import aplicar_esquema, cerrojo_de_arranque
 from expedientes.identidad import ProveedorTokens
@@ -23,10 +23,10 @@ async def preparar_persistencia(pool: AsyncConnectionPool) -> AsyncPostgresSaver
 
 
 def construir_servicios(ajustes: Ajustes, pool: AsyncConnectionPool, tokens: ProveedorTokens) -> Servicios:
-    """Servicios reales del grafo: gestor por MCP, Ollama, tokens de Entra y registro en Postgres."""
+    """Servicios reales del grafo: gestor por MCP, IA, tokens de Entra y registro en Postgres."""
     return Servicios(
         gestor=ClienteGestorMCP(ajustes.gestor_url.rstrip("/") + RUTA_MCP),
-        proponedor=ProponedorOllama(ajustes.ollama_url, ajustes.modelo_llm),
+        proponedor=crear_proponedor(ajustes),
         tokens=tokens,
         registro=RegistroPostgres(pool),
         umbral=ajustes.umbral_confianza,
