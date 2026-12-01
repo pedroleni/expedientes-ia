@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from expedientes.agente.grafo import construir_grafo, preparar_checkpointer
+from expedientes.agente.grafo import construir_grafo, preparar_checkpointer, reanudar
 from expedientes.db import aplicar_esquema, crear_pool_checkpointer
 from expedientes.worker import bucle_de_trabajo, procesar_siguiente, recuperar_trabajos_en_curso
 from tests.agente.falsos import (
@@ -42,6 +42,22 @@ async def _fila(pool, consulta: str, *parametros) -> dict | None:
     async with pool.connection() as conexion:
         cursor = await conexion.execute(consulta, parametros)
         return await cursor.fetchone()
+
+
+async def _pasos_auditados(pool, documento_id: str) -> list[str]:
+    async with pool.connection() as conexion:
+        cursor = await conexion.execute(
+            "SELECT paso FROM app.auditoria WHERE documento_id = %s ORDER BY id", (documento_id,)
+        )
+        return [fila["paso"] for fila in await cursor.fetchall()]
+
+
+async def _devolver_a_la_cola(pool, documento_id: str) -> None:
+    """Simula un worker que se cayó antes de marcar el trabajo como hecho."""
+    async with pool.connection() as conexion:
+        await conexion.execute(
+            "UPDATE app.trabajos SET estado = 'pendiente' WHERE documento_id = %s", (documento_id,)
+        )
 
 
 @pytest.fixture
@@ -177,10 +193,81 @@ async def test_al_arrancar_recupera_los_trabajos_en_curso(pool, grafo_con):
     assert estado == {"estado": "pendiente"}
     estado = await _fila(pool, "SELECT estado FROM app.trabajos WHERE documento_id = %s", hecho)
     assert estado == {"estado": "hecho"}
-    # Al volver a tomarlo, el grafo empieza de nuevo y llega a la revisión.
+    # Al volver a tomarlo, el grafo sigue desde el último paso guardado y llega a la revisión.
     grafo = grafo_con()
     assert await procesar_siguiente(pool, grafo) is True
     hilo = await _fila(pool, "SELECT estado FROM app.hilos WHERE documento_id = %s", interrumpido)
     assert hilo == {"estado": "pendiente_revision"}
     estado = await grafo.aget_state({"configurable": {"thread_id": interrumpido}})
     assert estado.next == ("revision_humana",)
+
+
+async def test_trabajo_relanzado_sigue_desde_el_ultimo_paso_sin_repetir(pool, grafo_con):
+    # El primer intento se cortó en `proponer`, con el documento leído y los candidatos buscados.
+    documento_id = await _encolar(pool)
+    roto = grafo_con(proponedor=ProponedorFalso(RuntimeError("caída a mitad")))
+    with pytest.raises(RuntimeError):
+        await roto.ainvoke({"documento_id": documento_id}, {"configurable": {"thread_id": documento_id}})
+    gestor = GestorFalso()
+    proponedor = ProponedorFalso(PROPUESTA_BUENA)
+
+    assert await procesar_siguiente(pool, grafo_con(gestor, proponedor)) is True
+
+    # Ni se vuelven a buscar candidatos ni se repiten la llamada al modelo o las auditorías.
+    assert "buscar_expedientes" not in [herramienta for herramienta, _ in gestor.llamadas]
+    assert len(proponedor.textos) == 1
+    assert await _pasos_auditados(pool, documento_id) == [
+        "leido",
+        "candidatos_buscados",
+        "propuesta",
+        "validado",
+        "esperando_revision",
+    ]
+    hilo = await _fila(pool, "SELECT estado FROM app.hilos WHERE documento_id = %s", documento_id)
+    assert hilo == {"estado": "pendiente_revision"}
+    trabajo = await _fila(pool, "SELECT estado FROM app.trabajos WHERE documento_id = %s", documento_id)
+    assert trabajo == {"estado": "hecho"}
+
+
+async def test_trabajo_relanzado_en_la_pausa_no_repite_nada(pool, grafo_con):
+    documento_id = await _encolar(pool)
+    await procesar_siguiente(pool, grafo_con())
+    pasos = await _pasos_auditados(pool, documento_id)
+    await _devolver_a_la_cola(pool, documento_id)
+    gestor = GestorFalso()
+    proponedor = ProponedorFalso(PROPUESTA_BUENA)
+    grafo = grafo_con(gestor, proponedor)
+
+    assert await procesar_siguiente(pool, grafo) is True
+
+    assert gestor.llamadas == []
+    assert proponedor.textos == []
+    assert await _pasos_auditados(pool, documento_id) == pasos
+    estado = await grafo.aget_state({"configurable": {"thread_id": documento_id}})
+    assert estado.next == ("revision_humana",)
+
+
+async def test_trabajo_relanzado_de_un_grafo_terminado_no_lo_reabre(pool, grafo_con):
+    documento_id = await _encolar(pool)
+    grafo = grafo_con()
+    await procesar_siguiente(pool, grafo)
+    decision = {
+        "accion": "aprobar",
+        "expediente_id": None,
+        "tipo_documento": None,
+        "comentario": None,
+        "decidido_por": "oid-ana",
+    }
+    await reanudar(grafo, documento_id, decision, "tok-obo")
+    pasos = await _pasos_auditados(pool, documento_id)
+    await _devolver_a_la_cola(pool, documento_id)
+    gestor = GestorFalso()
+    proponedor = ProponedorFalso(PROPUESTA_BUENA)
+
+    assert await procesar_siguiente(pool, grafo_con(gestor, proponedor)) is True
+
+    assert gestor.llamadas == []
+    assert proponedor.textos == []
+    assert await _pasos_auditados(pool, documento_id) == pasos
+    hilo = await _fila(pool, "SELECT estado FROM app.hilos WHERE documento_id = %s", documento_id)
+    assert hilo == {"estado": "archivado"}

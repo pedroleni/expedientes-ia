@@ -40,7 +40,7 @@ async def recuperar_trabajos_en_curso(pool: AsyncConnectionPool) -> int:
     """Devuelve a la cola los trabajos que dejó a medias un worker caído. Se llama al arrancar.
 
     Asume un solo worker: con varios, este devolvería a la cola los trabajos que otro está
-    procesando en ese momento. El grafo vuelve a empezar desde el principio del documento.
+    procesando en ese momento. Al volver a tomarlos, el grafo sigue desde su último checkpoint.
     """
     async with pool.connection() as conexion:
         cursor = await conexion.execute(
@@ -65,10 +65,8 @@ async def procesar_siguiente(pool: AsyncConnectionPool, grafo: CompiledStateGrap
         return False
 
     documento_id = str(trabajo["documento_id"])
-    config = {"configurable": {"thread_id": documento_id}}
     try:
-        # El agente trabaja con su propio token: el contexto va sin OBO.
-        await grafo.ainvoke({"documento_id": documento_id}, config, context=Contexto())
+        await _ejecutar_grafo(grafo, documento_id)
     except Exception as exc:
         # Solo el tipo: el mensaje se guarda en la tabla de trabajos, no en el log.
         logger.warning("El documento %s ha fallado en el grafo (%s)", documento_id, type(exc).__name__)
@@ -78,6 +76,25 @@ async def procesar_siguiente(pool: AsyncConnectionPool, grafo: CompiledStateGrap
             await conexion.execute("UPDATE app.trabajos SET estado = 'hecho' WHERE id = %s", (trabajo["id"],))
         logger.info("Documento %s procesado", documento_id)
     return True
+
+
+async def _ejecutar_grafo(grafo: CompiledStateGraph, documento_id: str) -> None:
+    """Lleva el grafo del documento hasta la pausa humana sin repetir los pasos ya guardados.
+
+    Si el trabajo se relanza (un worker se cayó a mitad), el grafo sigue desde su último
+    checkpoint: no se repiten la llamada al modelo ni las auditorías de los pasos hechos.
+    Si ya había terminado (alguien decidió entre medias), no se vuelve a abrir.
+    """
+    config = {"configurable": {"thread_id": documento_id}}
+    # El agente trabaja con su propio token: el contexto va sin OBO.
+    contexto = Contexto()
+    estado = await grafo.aget_state(config)
+    if estado.next:
+        await grafo.ainvoke(None, config, context=contexto)
+    elif not estado.values:
+        await grafo.ainvoke({"documento_id": documento_id}, config, context=contexto)
+    else:
+        logger.info("Documento %s: su grafo ya había terminado", documento_id)
 
 
 async def _marcar_error(
