@@ -381,8 +381,12 @@ persona», y después «No bloquea: …motivo(s) con datos personales (máximo 0
 - **El problema real son los datos personales.** Si el juez bloqueara hoy, con todas las etiquetas
   revisadas y el acuerdo exigido, las dos ejecuciones **fallarían por datos personales, no por
   justificación**. En local, por el motivo del documento 07; en Azure, por los de los documentos 10 (una
-  sentencia laboral que sí se validó) y 12 (el contrato). Es exactamente lo que el juez está para encontrar:
-  los NIF se enmascaran, pero el motivo del modelo sigue nombrando a personas o a empresas.
+  sentencia laboral que sí se validó) y 12 (el contrato). En el 07 y en el 10, la razón del juez dice que el
+  motivo nombra a las partes, que es lo que la rúbrica cuenta como dato personal; en el 10, un pleito
+  laboral, las partes son personas. Es exactamente lo que el juez está para encontrar: los NIF se
+  enmascaran, pero el motivo puede seguir nombrando a personas o a empresas. El motivo no se guarda en el
+  resultado, a propósito, así que no se ha comprobado a mano cada caso; el 12, cuya razón no lo explica,
+  puede ser un falso positivo.
 - **El juez sigue en solo informe**, y no solo porque falte revisar las etiquetas: en las dos ejecuciones el
   acuerdo en datos personales (0,65 en local y 0,6 en Azure) está por debajo del 0,8 que exige la puerta.
   En local, la justificación (0,7) también. Un juez que no coincide con la persona no decide. Hasta que una
