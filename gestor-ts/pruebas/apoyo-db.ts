@@ -1,5 +1,6 @@
 import type pg from "pg";
 import pgvector from "pgvector/pg";
+import { comprobarBaseDeTest } from "../src/base-de-test.js";
 import { aplicarEsquema, conCerrojoDeArranque, crearPool } from "../src/db.js";
 
 export const URL_TEST =
@@ -47,8 +48,13 @@ export function vector(eje: number, otro?: number): number[] {
   return valores;
 }
 
-/** Pool contra la base de test, con el esquema aplicado, las tablas vacías y dos expedientes cargados. */
+/**
+ * Pool contra la base de test, con el esquema aplicado, las tablas vacías y dos expedientes cargados.
+ * Antes de vaciar nada comprueba que es una base de test: un `DATABASE_URL_TEST` equivocado no
+ * puede borrar la base de la demo.
+ */
 export async function prepararBaseTest(): Promise<pg.Pool> {
+  comprobarBaseDeTest(URL_TEST);
   const pool = crearPool(URL_TEST);
   try {
     await conCerrojoDeArranque(URL_TEST, () => aplicarEsquema(pool));
