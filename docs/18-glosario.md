@@ -1,4 +1,4 @@
-# 19. Glosario
+# 18. Glosario
 
 Los términos que aparecen en la documentación y en el código, por orden alfabético. Cuando un término
 tiene nombre propio en el código, va entre paréntesis.
@@ -232,4 +232,4 @@ Permite trabajar en varias tareas a la vez sin que se pisen.
 
 ---
 
-[← 18. El gestor en TypeScript](18-gestor-en-typescript.md) · [Índice](README.md)
+[← 17. El gestor en TypeScript](17-gestor-en-typescript.md) · [Índice](README.md)

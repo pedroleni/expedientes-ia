@@ -1,4 +1,4 @@
-# 18. El gestor en TypeScript
+# 17. El gestor en TypeScript
 
 Este apartado describe una segunda implementación del gestor documental, escrita en Node y TypeScript,
 que ofrece exactamente el mismo contrato que la de Python y se puede poner en su lugar sin tocar la API,
@@ -287,4 +287,4 @@ un job `gestor-ts` con la comprobación de tipos, ESLint y estas pruebas.
 
 ---
 
-[← 16. Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) · [Índice](README.md) · [19. Glosario →](19-glosario.md)
+[← 16. Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) · [Índice](README.md) · [18. Glosario →](18-glosario.md)

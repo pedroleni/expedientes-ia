@@ -8,7 +8,7 @@ el cliente MCP con el que el agente le habla. La decisión de fondo está en el 
 
 > [!NOTE]
 > Existe una segunda implementación de este gestor en TypeScript, con el mismo contrato, que se activa
-> con `make arrancar-ts`. Se describe en [El gestor en TypeScript](18-gestor-en-typescript.md).
+> con `make arrancar-ts`. Se describe en [El gestor en TypeScript](17-gestor-en-typescript.md).
 
 ## Qué es y por qué es un servicio aparte
 

@@ -149,4 +149,4 @@ flowchart LR
 
 ---
 
-[← 15. Cómo se construyó con IA](15-desarrollo-con-ia.md) · [Índice](README.md) · [18. El gestor en TypeScript →](18-gestor-en-typescript.md)
+[← 15. Cómo se construyó con IA](15-desarrollo-con-ia.md) · [Índice](README.md) · [17. El gestor en TypeScript →](17-gestor-en-typescript.md)
