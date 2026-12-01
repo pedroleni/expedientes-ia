@@ -1,4 +1,4 @@
-.PHONY: arrancar parar tests datos evals entra entra-borrar
+.PHONY: arrancar parar tests datos evals entra entra-borrar calidad
 
 arrancar:
 	docker compose up -d --build
@@ -22,3 +22,6 @@ entra:
 
 entra-borrar:
 	bash scripts/entra-borrar.sh
+
+calidad:
+	bash scripts/clean_code.sh
