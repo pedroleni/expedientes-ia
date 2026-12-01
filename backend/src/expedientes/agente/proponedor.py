@@ -10,7 +10,7 @@ from langchain_openai import AzureChatOpenAI
 from expedientes.agente.modelos import Candidato, PropuestaLLM
 from expedientes.agente.puertos import ErrorLLM, Proponedor
 from expedientes.config import Ajustes
-from expedientes.ia_azure import ProveedorTokenAzure, crear_proveedor_token
+from expedientes.ia_azure import ProveedorTokenAzure, comprobar_config_azure, crear_proveedor_token
 
 __all__ = [
     "ErrorLLM",
@@ -120,6 +120,7 @@ class ProponedorAzureOpenAI:
 def crear_proponedor(ajustes: Ajustes) -> Proponedor:
     """Proponedor según `proveedor_ia`: Ollama en local o Azure OpenAI en Azure."""
     if ajustes.proveedor_ia == "azure":
+        comprobar_config_azure(ajustes)
         return ProponedorAzureOpenAI(
             ajustes.azure_openai_endpoint,
             ajustes.azure_openai_despliegue_chat,

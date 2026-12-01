@@ -1,15 +1,18 @@
 """Proveedor de IA intercambiable: Ollama o Azure OpenAI con token de Entra. Sin red."""
 
 import json
+import time
 
 import httpx
 import pytest
 import respx
+from azure.core.credentials import AccessToken
 
-from expedientes import embeddings
+from expedientes import embeddings, ia_azure
 from expedientes.agente.modelos import Candidato
 from expedientes.agente.proponedor import ErrorLLM, ProponedorAzureOpenAI, ProponedorOllama, crear_proponedor
 from expedientes.config import Ajustes
+from expedientes.ia_azure import ErrorConfiguracionIA
 
 ENDPOINT = "https://prueba.openai.azure.com"
 TOKEN = "token-falso-de-entra"
@@ -112,3 +115,52 @@ async def test_error_azure_da_error_llm():
     with pytest.raises(ErrorLLM) as info:
         await proponedor.proponer("texto", CANDIDATOS)
     assert "secreto" not in str(info.value)
+
+
+@pytest.mark.parametrize("variable", ["AZURE_OPENAI_API_KEY", "AZURE_OPENAI_AD_TOKEN"])
+def test_fabrica_azure_falla_si_hay_clave_en_el_entorno(monkeypatch, variable):
+    monkeypatch.setattr("expedientes.agente.proponedor.crear_proveedor_token", lambda ajustes: _token)
+    monkeypatch.setenv(variable, "valor")
+
+    with pytest.raises(ErrorConfiguracionIA, match=variable):
+        crear_proponedor(_ajustes())
+
+
+@pytest.mark.parametrize(
+    "campo",
+    ["azure_openai_endpoint", "azure_openai_despliegue_chat", "azure_openai_despliegue_embeddings"],
+)
+def test_fabrica_azure_falla_con_configuracion_incompleta(monkeypatch, campo):
+    monkeypatch.setattr("expedientes.agente.proponedor.crear_proveedor_token", lambda ajustes: _token)
+    monkeypatch.delenv("AZURE_OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("AZURE_OPENAI_AD_TOKEN", raising=False)
+
+    with pytest.raises(ErrorConfiguracionIA, match=campo):
+        crear_proponedor(_ajustes(**{campo: ""}))
+
+
+@respx.mock
+async def test_dos_embeddings_crean_una_sola_credencial(monkeypatch):
+    creadas = []
+
+    class CredencialFalsa:
+        def __init__(self, *args, **kwargs):
+            creadas.append(1)
+
+        def get_token(self, *ambitos, **kwargs):
+            return AccessToken(TOKEN, int(time.time()) + 3600)
+
+    ia_azure._proveedor_para.cache_clear()
+    monkeypatch.setattr(ia_azure, "DefaultAzureCredential", CredencialFalsa)
+    monkeypatch.setattr(embeddings, "obtener_ajustes", lambda: _ajustes())
+    monkeypatch.delenv("AZURE_OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("AZURE_OPENAI_AD_TOKEN", raising=False)
+    respx.post(url__startswith=f"{ENDPOINT}/openai/deployments/emb-prueba/embeddings").mock(
+        return_value=httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.25] * 768}]})
+    )
+
+    await embeddings.embeber("uno", "search_query: ")
+    await embeddings.embeber("dos", "search_query: ")
+
+    ia_azure._proveedor_para.cache_clear()
+    assert len(creadas) == 1

@@ -11,7 +11,7 @@ from typing import Literal
 import httpx
 
 from expedientes.config import Ajustes, obtener_ajustes
-from expedientes.ia_azure import crear_proveedor_token
+from expedientes.ia_azure import comprobar_config_azure, crear_proveedor_token
 
 Prefijo = Literal["search_document: ", "search_query: "]
 
@@ -51,6 +51,7 @@ async def _vector_ollama(ajustes: Ajustes, texto: str) -> list:
 
 
 async def _vector_azure(ajustes: Ajustes, texto: str) -> list:
+    comprobar_config_azure(ajustes)
     # El token de Entra se obtiene fuera del bucle de eventos: la librería de identidad es síncrona.
     token = await asyncio.to_thread(crear_proveedor_token(ajustes))
     url = (
