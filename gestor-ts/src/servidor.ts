@@ -11,7 +11,11 @@ async function main(): Promise<void> {
   await conCerrojoDeArranque(ajustes.databaseUrl, () => aplicarEsquema(pool));
 
   const puerto = Number(process.env.PUERTO ?? PUERTO_POR_DEFECTO);
-  const servidor = crearApp({ ajustes, pool }).listen(puerto, () => {
+  const servidor = crearApp({ ajustes, pool }).listen(puerto, (error?: Error) => {
+    if (error) {
+      console.error("No se ha podido escuchar en el puerto", puerto, error.message);
+      process.exit(1);
+    }
     console.log(`Gestor documental escuchando en el puerto ${puerto}`);
   });
 

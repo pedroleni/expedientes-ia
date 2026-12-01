@@ -1,10 +1,11 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prepararBaseTest } from "../pruebas/apoyo-db.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { URL_TEST, prepararBaseTest } from "../pruebas/apoyo-db.js";
 import { aplicarEsquema, conCerrojoDeArranque, crearPool } from "./db.js";
 
-const URL_TEST =
-  process.env.DATABASE_URL_TEST ?? "postgresql://expedientes:expedientes@localhost:5433/expedientes_test";
 const CLAVE = 73102026;
 
 const pausa = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms));
@@ -78,6 +79,23 @@ describe("aplicarEsquema", () => {
     await aplicarEsquema(pool);
     const { rows } = await pool.query<{ tabla: string }>("SELECT to_regclass('gestor.documentos') AS tabla");
     expect(rows[0]?.tabla).toBe("gestor.documentos");
+  });
+
+  it("lee el esquema de la ruta de ESQUEMA_SQL", async () => {
+    const carpeta = await mkdtemp(join(tmpdir(), "esquema-"));
+    const ruta = join(carpeta, "otro.sql");
+    await writeFile(ruta, "CREATE TABLE IF NOT EXISTS public.prueba_esquema_sql (id int);");
+    try {
+      vi.stubEnv("ESQUEMA_SQL", ruta);
+      await aplicarEsquema(pool);
+      const { rows } = await pool.query<{ tabla: string | null }>("SELECT to_regclass('public.prueba_esquema_sql') AS tabla");
+      expect(rows[0]?.tabla).toBe("prueba_esquema_sql");
+      vi.stubEnv("ESQUEMA_SQL", join(carpeta, "no-existe.sql"));
+      await expect(aplicarEsquema(pool)).rejects.toThrow(/ENOENT/);
+    } finally {
+      vi.unstubAllEnvs();
+      await pool.query("DROP TABLE IF EXISTS public.prueba_esquema_sql");
+    }
   });
 
   it("deja el tipo vector leído como lista de números", async () => {

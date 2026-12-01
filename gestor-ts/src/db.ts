@@ -40,7 +40,12 @@ class ClienteConVector extends pg.Client {
 }
 
 export function crearPool(url: string): pg.Pool {
-  return new pg.Pool({ connectionString: url, Client: ClienteConVector });
+  const pool = new pg.Pool({ connectionString: url, Client: ClienteConVector });
+  // Una conexión ociosa cortada por Postgres emite `error`: sin escuchador tumbaría el proceso.
+  pool.on("error", (error) => {
+    console.error("Error en una conexión ociosa del pool:", error.message);
+  });
+  return pool;
 }
 
 /**
@@ -56,6 +61,9 @@ export async function conCerrojoDeArranque<T>(
   plazoMs: number = PLAZO_CERROJO_MS,
 ): Promise<T> {
   const cliente = new pg.Client({ connectionString: url });
+  cliente.on("error", (error) => {
+    console.error("Error en la conexión del cerrojo de arranque:", error.message);
+  });
   await cliente.connect();
   try {
     const limite = Date.now() + plazoMs;
@@ -70,7 +78,8 @@ export async function conCerrojoDeArranque<T>(
     try {
       return await fn();
     } finally {
-      await cliente.query("SELECT pg_advisory_unlock($1)", [CLAVE_CERROJO_ARRANQUE]);
+      // Si el unlock falla no debe tapar el error de `fn`: al cerrar el cliente el cerrojo se libera igual.
+      await cliente.query("SELECT pg_advisory_unlock($1)", [CLAVE_CERROJO_ARRANQUE]).catch(() => undefined);
     }
   } finally {
     await cliente.end();
