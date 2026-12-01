@@ -46,13 +46,33 @@ def _normalizar_espacios(texto: str) -> str:
     return re.sub(r"\s+", " ", texto).strip()
 
 
+def _normalizar_con_mapa(texto: str) -> tuple[str, list[int]]:
+    """Normaliza espacios y devuelve, por cada carácter normalizado, su índice en el original."""
+    normalizado: list[str] = []
+    mapa: list[int] = []
+    for m in re.finditer(r"\S+|\s+", texto):
+        if m.group().isspace():
+            # Los espacios del principio se descartan (strip) y cada bloque se colapsa en uno.
+            if normalizado:
+                normalizado.append(" ")
+                mapa.append(m.start())
+        else:
+            normalizado.extend(m.group())
+            mapa.extend(range(m.start(), m.end()))
+    while normalizado and normalizado[-1] == " ":
+        normalizado.pop()
+        mapa.pop()
+    return "".join(normalizado), mapa
+
+
 def localizar_citas(texto: str, citas: list[str]) -> tuple[list[Tramo], list[str]]:
     """Localiza cada cita en el texto, ignorando diferencias de espacios.
 
-    Devuelve los tramos encontrados (posiciones sobre el texto con espacios
-    normalizados) y las citas que no aparecen literalmente.
+    Devuelve los tramos encontrados, con posiciones sobre el texto ORIGINAL
+    (se pueden usar para resaltar), y las citas que no aparecen literalmente.
+    Solo se localiza la primera aparición de cada cita.
     """
-    base = _normalizar_espacios(texto)
+    base, mapa = _normalizar_con_mapa(texto)
     tramos: list[Tramo] = []
     no_encontradas: list[str] = []
     for cita in citas:
@@ -61,5 +81,6 @@ def localizar_citas(texto: str, citas: list[str]) -> tuple[list[Tramo], list[str
         if inicio < 0:
             no_encontradas.append(cita)
         else:
-            tramos.append(Tramo(inicio=inicio, fin=inicio + len(buscada)))
+            fin = inicio + len(buscada)
+            tramos.append(Tramo(inicio=mapa[inicio], fin=mapa[fin - 1] + 1))
     return tramos, no_encontradas

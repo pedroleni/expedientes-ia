@@ -37,4 +37,18 @@ def test_localiza_citas_normalizando_espacios():
     texto = "El juzgado   resuelve\nadmitir la demanda."
     tramos, no_encontradas = localizar_citas(texto, ["resuelve admitir", "inventada"])
     assert len(tramos) == 1
+    assert texto[tramos[0].inicio : tramos[0].fin] == "resuelve\nadmitir"
     assert no_encontradas == ["inventada"]
+
+
+def test_localiza_citas_con_espacios_al_principio():
+    texto = "  \t\nProcedimiento   214/2026\t\tdemanda"
+    tramos, _ = localizar_citas(texto, ["Procedimiento 214/2026 demanda"])
+    assert texto[tramos[0].inicio : tramos[0].fin] == "Procedimiento   214/2026\t\tdemanda"
+
+
+def test_localiza_citas_repetida_devuelve_primera_aparicion():
+    texto = "uno  dos tres  uno dos"
+    tramos, _ = localizar_citas(texto, ["uno dos"])
+    assert (tramos[0].inicio, tramos[0].fin) == (0, 8)
+    assert texto[tramos[0].inicio : tramos[0].fin] == "uno  dos"
