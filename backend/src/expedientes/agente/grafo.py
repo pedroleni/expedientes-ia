@@ -4,6 +4,10 @@ El estado que se guarda en los checkpoints es mínimo: ids, enumerados, puntuaci
 posiciones. El texto del documento, los NIF y los tokens nunca entran en él: los nodos
 piden el texto al gestor cada vez que lo necesitan y el token OBO de quien aprueba
 llega solo por el contexto de ejecución, que LangGraph no persiste.
+
+Limitación: sí se guardan dos textos libres. El `motivo` de la propuesta lo escribe el
+modelo y se guarda con los NIF enmascarados, pero puede contener nombres de las partes;
+el `comentario` lo escribe quien decide. El siguiente paso es seudonimizar esos nombres.
 """
 
 import asyncio
@@ -90,7 +94,7 @@ class Servicios:
 
 
 class _Nodos:
-    """Nodos del grafo. Ninguno devuelve al estado texto, NIF ni tokens."""
+    """Nodos del grafo. Ninguno devuelve al estado el texto del documento, NIF ni tokens."""
 
     def __init__(self, servicios: Servicios):
         self._s = servicios

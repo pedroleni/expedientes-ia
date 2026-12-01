@@ -20,7 +20,9 @@ no se persiste.
 - El token OBO viaja **solo** en `context=Contexto(token_obo=...)` (`Contexto` es un `dataclass` con el
   campo `repr=False`). Nunca va en `configurable`, que solo lleva el `thread_id`.
 - El estado (`Estado`) contiene ids, enumerados, puntuaciones y posiciones de las citas. Ni el token, ni
-  el texto del documento, ni los NIF.
+  el texto del documento, ni los NIF. Los únicos textos libres son el `motivo` de la propuesta, que
+  escribe el modelo y se guarda con los NIF enmascarados (aunque puede nombrar a las partes), y el
+  `comentario` de quien decide.
 - La reanudación se hace **en la propia petición de la API** que trae la decisión: la API obtiene el OBO
   de esa persona y llama a `reanudar(...)` con él. El worker nunca recibe un token de persona, y la
   ejecución inicial lleva un `Contexto()` vacío.
@@ -52,3 +54,6 @@ Negativas:
 - Si el archivado falla después de recibir la decisión, el hilo se queda en el nodo y hay que volver a
   la revisión (`reanudar` lo hace) y repetir con un token nuevo.
 - Quien añada un nodo tiene que respetar la regla: nada de texto, NIF ni tokens en lo que devuelve.
+- El `motivo` y el `comentario` son texto libre y quedan en el checkpoint. El `motivo` llega sin NIF,
+  pero el modelo puede escribir en él nombres de las partes aunque el prompt le pide que no lo haga. El
+  siguiente paso es seudonimizar esos nombres antes de guardarlos.
