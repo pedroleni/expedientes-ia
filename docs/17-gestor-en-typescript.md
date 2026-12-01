@@ -2,9 +2,10 @@
 
 Este apartado describe una segunda implementación del gestor documental, escrita en Node y TypeScript,
 que ofrece el mismo contrato que la de Python y se puede poner en su lugar sin tocar la API, el agente ni
-la web. Explica por qué existe, en qué difiere, qué librerías usa, cómo valida el token con `jose`, cómo
-se comprueba que extrae el mismo texto de los PDF, cómo se arranca y cómo se prueba contra el cliente
-real. La decisión está en el ADR [0006](adr/0006-gestor-en-typescript.md).
+la web. Vive en otro repositorio. Explica por qué existe, por qué está aparte, en qué difiere, qué
+librerías usa, cómo valida el token con `jose`, cómo se comprueba que extrae el mismo texto de los PDF,
+cómo se arranca y cómo se prueba contra el cliente real. La decisión está en el ADR
+[0006](adr/0006-gestor-en-typescript.md).
 
 ## Por qué Node y TypeScript en esta pieza
 
@@ -22,7 +23,29 @@ contrato es de verdad independiente del lenguaje.
 
 > [!NOTE]
 > La implementación en Python sigue siendo la que se arranca por defecto. La de TypeScript es una
-> alternativa que se activa con `make arrancar-ts` y comparte con ella la base de datos y el esquema.
+> alternativa que se activa con `make arrancar-ts` y, en local, comparte con ella la base de datos.
+
+## Otro sistema, en otro repositorio
+
+El gestor en TypeScript vive en su propio repositorio, `expedientes-gestor-ts`, en la carpeta hermana de
+esta (`../expedientes-gestor-ts`). No hay remoto, así que en este apartado sus ficheros se nombran como
+texto, con rutas relativas a la raíz de ese repositorio, y no como enlaces.
+
+La separación sigue la frontera del sistema. El gestor es «el otro sistema» al que la API y el agente
+llaman: tiene su propio lenguaje, sus propias dependencias, su propia imagen, su propia puerta
+(`npm run puerta`) y su propia CI. Lo que lo une a este repositorio es solo el contrato:
+
+| Punto de contacto | Lado de `expedientes-ia` | Lado de `expedientes-gestor-ts` |
+| --- | --- | --- |
+| Herramientas MCP | `ClienteGestorMCP` del agente. | El servidor MCP de `src/mcp/servidor-mcp.ts`. |
+| `POST /bandeja` | `_enviar_a_bandeja` de la API. | `src/bandeja.ts`. |
+| Token de Entra ID | La API pide el token OBO y el worker, el de aplicación. | `ValidadorEntra` de `src/identidad/validador.ts`. |
+| Esquema `gestor` de Postgres | La parte del gestor de `backend/sql/001_esquema.sql`. | `sql/gestor.sql`, con el mismo SQL. |
+
+Además de eso, este repositorio solo conserva lo que necesita para usar el gestor y para probarlo con su
+propio cliente: `docker-compose.ts.yml`, `make arrancar-ts`, `make tests-ts` y los dos scripts de
+`backend/pruebas_interop/`. El servidor de pruebas que arranca esa prueba (`src/servidor-pruebas.ts`) es
+del otro repositorio, porque es parte del gestor.
 
 ## El mismo contrato
 
@@ -67,7 +90,7 @@ Las reglas de cada herramienta, las mismas que en Python, son:
 | `describir_expedientes` | Agente o persona | La persona solo ve los expedientes de sus grupos. |
 | `archivar_documento` | Solo una persona | El grupo del expediente tiene que estar entre los de la persona y entre los del documento. Es idempotente. |
 
-El `Llamante` (en [`llamante.ts`](../gestor-ts/src/mcp/llamante.ts)) se construye solo desde la
+El `Llamante` (en `src/mcp/llamante.ts`) se construye solo desde la
 identidad que devolvió la validación del token. Es inmutable y copia los conjuntos de ámbitos, roles y
 grupos; `llamanteDe` solo acepta una instancia creada por el propio gestor, así que nada que llegue en
 un JSON puede hacerse pasar por él.
@@ -86,7 +109,7 @@ un JSON puede hacerse pasar por él.
 | `@azure/identity` | La credencial de identidad gestionada para pedir embeddings a Azure OpenAI sin clave. |
 | `vitest` y `supertest` | Las pruebas, contra una base de datos real. |
 
-La estructura de `gestor-ts/src` sigue la del gestor de Python:
+La estructura de `src/` del repositorio del gestor sigue la del gestor de Python:
 
 | Ruta | Qué contiene |
 | --- | --- |
@@ -143,7 +166,7 @@ porque podría contener argumentos o texto de un documento, y solo se registra e
 
 ## Cómo valida el token con `jose`
 
-[`ValidadorEntra`](../gestor-ts/src/identidad/validador.ts) valida tokens de acceso v2 de Entra ID. `jose`
+`ValidadorEntra` (en `src/identidad/validador.ts`) valida tokens de acceso v2 de Entra ID. `jose`
 comprueba la firma, y el resto de reglas las aplica el propio código, porque `jose` es más permisiva por
 defecto que PyJWT: acepta `aud` como lista y no mira si `iat` está en el futuro. El objetivo es que los
 dos validadores acepten y rechacen los mismos tokens; en `/mcp`, además, el SDK rechaza un token en cuanto
@@ -193,9 +216,8 @@ Python, y la extracción del texto, el mismo texto salvo espacios: si no, el mis
 candidatos distintos según el gestor que lo reciba. Hay dos diferencias entre los lenguajes que el código
 resuelve de forma explícita:
 
-- `\b` de JavaScript es ASCII y el de Python es Unicode. En
-  [`extractores.ts`](../gestor-ts/src/dominio/extractores.ts) se imita con lookarounds sobre letras,
-  números y «_» (`\p{L}`, `\p{N}`).
+- `\b` de JavaScript es ASCII y el de Python es Unicode. En `src/dominio/extractores.ts` se imita con
+  lookarounds sobre letras, números y «_» (`\p{L}`, `\p{N}`).
 - La extracción de texto usa `unpdf` en lugar de `pypdf`. Une las páginas con un salto de línea, quita
   el carácter nulo (Postgres no lo admite) y distingue dos errores: `no_es_pdf` y `sin_texto`.
 
@@ -204,24 +226,29 @@ La paridad no se da por supuesta, se comprueba con un fichero generado por Pytho
 ```mermaid
 flowchart LR
     pdf["12 PDF de demostración<br/>backend/datos/pdf"] --> gen["generar_paridad.py<br/>con pypdf"]
+    pdf -->|"copia"| copia["pruebas/pdf<br/>en el repositorio del gestor"]
     gen --> json["paridad-pdf.json<br/>texto, procedimientos y NIF"]
     json --> prueba["texto.test.ts<br/>vitest"]
-    pdf --> unpdf["unpdf"]
+    copia --> unpdf["unpdf"]
     unpdf --> prueba
     prueba --> res{"¿Mismos números y NIF?<br/>¿Mismo texto salvo espacios?"}
 ```
 
-[`generar_paridad.py`](../gestor-ts/pruebas/generar_paridad.py) recorre los PDF de demostración, usa las
-funciones reales del backend (`extraer_texto`, `extraer_numeros_procedimiento`, `extraer_nifs`) y guarda
-lo que obtiene en [`paridad-pdf.json`](../gestor-ts/pruebas/paridad-pdf.json). Las pruebas de
-`gestor-ts/src/dominio/texto.test.ts` cargan ese fichero y comparan con lo que extrae `unpdf`: los números
-de procedimiento y los NIF, exactos; el texto, igual después de juntar cada tramo de blancos en un solo
-espacio, porque `unpdf` y `pypdf` no colocan igual los saltos de línea y los espacios.
+[`generar_paridad.py`](../backend/pruebas_interop/generar_paridad.py) se queda en este repositorio,
+porque necesita el código de Python. Recorre los PDF de demostración, usa las funciones reales del backend
+(`extraer_texto`, `extraer_numeros_procedimiento`, `extraer_nifs`) y guarda lo que obtiene en
+`pruebas/paridad-pdf.json` del repositorio del gestor, que lo versiona junto a una copia de los 12 PDF en
+`pruebas/pdf/`. Las pruebas de `src/dominio/texto.test.ts` de ese repositorio cargan el JSON y comparan con
+lo que extrae `unpdf` de la copia: los números de procedimiento y los NIF, exactos; el texto, igual después
+de juntar cada tramo de blancos en un solo espacio, porque `unpdf` y `pypdf` no colocan igual los saltos de
+línea y los espacios.
 
 > [!IMPORTANT]
 > `paridad-pdf.json` es una fotografía de lo que hacía Python cuando se generó. Si cambian los PDF de
-> demostración o el extractor de Python, hay que volver a ejecutar `generar_paridad.py` desde el entorno
-> del backend (`cd backend && uv run python ../gestor-ts/pruebas/generar_paridad.py`).
+> demostración o el extractor de Python, hay que volver a copiar los PDF al repositorio del gestor y
+> ejecutar `generar_paridad.py` desde el entorno del backend
+> (`cd backend && uv run python pruebas_interop/generar_paridad.py`), que por defecto escribe en
+> `../expedientes-gestor-ts/pruebas/paridad-pdf.json`.
 
 ## Cómo se arranca
 
@@ -231,23 +258,26 @@ make arrancar-ts
 
 Ejecuta `docker compose -f docker-compose.yml -f docker-compose.ts.yml up -d --build`. El fichero
 [`docker-compose.ts.yml`](../docker-compose.ts.yml) solo sobrescribe el servicio `gestor`: construye la
-imagen con [`gestor-ts/Dockerfile`](../gestor-ts/Dockerfile) (el contexto es la raíz del repositorio) y
-cambia el `command`. El resto de servicios, los puertos y las variables de entorno son los mismos.
+imagen con el `Dockerfile` del repositorio del gestor (`context: ../expedientes-gestor-ts`) y cambia el
+`command`. El resto de servicios, los puertos y las variables de entorno son los mismos. Si la carpeta
+hermana no existe, la construcción falla.
 
-El `Dockerfile` tiene dos etapas. La primera instala las dependencias y compila con `tsc`; la segunda
-instala solo las de producción, copia lo compilado y el esquema `backend/sql/001_esquema.sql`
-(`ESQUEMA_SQL=/app/sql/001_esquema.sql`) y ejecuta `node dist/servidor.js` con el usuario `node`, en el
-puerto 8001.
+El `Dockerfile` tiene dos etapas y usa como contexto la raíz de su repositorio. La primera instala las
+dependencias y compila con `tsc`; la segunda instala solo las de producción, copia lo compilado y su
+esquema `sql/gestor.sql` (`ESQUEMA_SQL=/app/sql/gestor.sql`) y ejecuta `node dist/servidor.js` con el
+usuario `node`, en el puerto 8001.
 
-Al arrancar, `arrancarGestor` (en [`arranque.ts`](../gestor-ts/src/arranque.ts), al que llama
-[`servidor.ts`](../gestor-ts/src/servidor.ts)) hace lo mismo que el gestor de Python:
+Al arrancar, `arrancarGestor` (en `src/arranque.ts`, al que llama `src/servidor.ts`) hace lo mismo que el
+gestor de Python:
 
 1. Lee los ajustes (`leerAjustes`) con las mismas variables y valores por defecto que `config.py`.
 2. Con `PROVEEDOR_IA=azure`, se niega a arrancar si hay una clave o un token de Azure OpenAI en el
    entorno (`comprobarConfigAzure`), como en el ADR [0005](adr/0005-proveedor-de-ia-intercambiable.md).
-3. Aplica el esquema `001_esquema.sql` (idempotente) dentro de un cerrojo consultivo no bloqueante
+3. Aplica su esquema, `sql/gestor.sql` (idempotente), dentro de un cerrojo consultivo no bloqueante
    (`pg_try_advisory_lock` en bucle, con la misma clave que en Python), para que API, worker y gestor
-   no se pisen al arrancar a la vez.
+   no se pisen al arrancar a la vez. Solo crea lo suyo: las extensiones `vector` y `pgcrypto`, el
+   esquema `gestor`, `gestor.expedientes` con su índice HNSW y `gestor.documentos`. La API y el worker
+   aplican el esquema completo, con las mismas tablas y el mismo `IF NOT EXISTS`, bajo el mismo cerrojo.
 4. Escucha, y cierra el servidor y el pool al recibir `SIGTERM` o `SIGINT`. Si algo falla antes de
    escuchar, sale con código 1 y escribe solo el mensaje del error.
 
@@ -258,10 +288,13 @@ dimensiones; si no, falla.
 ## La prueba con el cliente Python
 
 El agente no cambia, así que la prueba más exigente es usar su propio cliente contra el gestor nuevo.
-[`interop_cliente_python.py`](../gestor-ts/pruebas/interop_cliente_python.py) arranca
-`servidor-pruebas.ts` (con un JWKS falso y un embebedor determinista; no se usa nunca en producción), carga
-los datos con el repositorio de Python y, con el entorno de `backend/`, crea un `ClienteGestorMCP` real
-sin tocarlo. Hace 13 comprobaciones, en este orden:
+Por eso la prueba está en este repositorio, aunque el servidor que arranca sea del otro.
+[`interop_gestor_ts.py`](../backend/pruebas_interop/interop_gestor_ts.py) arranca con `npx tsx` el
+`src/servidor-pruebas.ts` del repositorio hermano (con un JWKS falso y un embebedor determinista; no se usa
+nunca en producción), carga los datos con el repositorio de Python y, con el entorno de `backend/`, crea un
+`ClienteGestorMCP` real sin tocarlo. Busca el repositorio del gestor en `../expedientes-gestor-ts` (o en
+`GESTOR_TS_DIR`) y solo trabaja contra una base cuyo nombre contiene «test». Hace 13 comprobaciones, en
+este orden:
 
 1. `leer_documento` como agente.
 2. `leer_documento` como persona del grupo.
@@ -279,45 +312,60 @@ sin tocarlo. Hace 13 comprobaciones, en este orden:
 
 Si algo no cuadra por el transporte, se corrige el servidor de TypeScript, nunca el cliente de Python.
 
-Aparte, `gestor-ts` tiene sus propias pruebas con vitest, que usan una base de datos real
-(`DATABASE_URL_TEST`; por defecto, `expedientes_test_ts` en el puerto 5433). Cubren la validación del
-token, la matriz de permisos de las herramientas, la bandeja, el repositorio, los extractores, los
-embeddings y la paridad del PDF. `make tests-ts` ejecuta las dos cosas. La puerta de calidad ejecuta la
-comprobación de tipos, ESLint y el vitest del gestor TS (pasos 7 a 9), y la CI hace lo mismo en el job
-`gestor-ts`, más el `build`. La prueba de interoperabilidad no entra en ninguna de las dos (ver
+`make tests-ts` ejecuta esta prueba contra la base `expedientes_test_ts`. Aparte, el repositorio del
+gestor tiene sus propias pruebas con vitest, que usan una base de datos real (`DATABASE_URL_TEST`; por
+defecto, `expedientes_test_ts` en el puerto 5433). Cubren la validación del token, la matriz de permisos de
+las herramientas, la bandeja, el repositorio, los extractores, los embeddings y la paridad del PDF. Las
+ejecutan su puerta (`npm run puerta`: tipos, ESLint, vitest y `build`) y su CI, no las de este
+repositorio. La prueba de interoperabilidad no entra en ninguna puerta ni en ninguna CI (ver
 [Calidad, tests y CI](14-calidad-tests-y-ci.md)).
 
 ## Limitaciones
 
 | Limitación | Consecuencia |
 | --- | --- |
-| Hay dos implementaciones del mismo contrato. | Un cambio en el contrato hay que hacerlo en las dos, y las pruebas de interoperabilidad son lo que avisa de que se han separado. |
+| Hay dos implementaciones del mismo contrato, en dos repositorios. | Un cambio en el contrato hay que hacerlo en los dos, y las pruebas de interoperabilidad son lo que avisa de que se han separado. Nada obliga a ejecutarlas: no están en ninguna CI. |
+| En local, los dos gestores comparten el Postgres de este repositorio y la misma base que la API y el worker. | El gestor TS no tiene su propia pila: para arrancarlo o probarlo hace falta el Postgres de `docker-compose.yml`. En producción tendría su propia base. |
+| `docker-compose.ts.yml` y `make tests-ts` dependen de la carpeta hermana. | Si `expedientes-gestor-ts` no está en `../expedientes-gestor-ts`, `make arrancar-ts` no construye la imagen y la prueba de interoperabilidad no arranca (salvo con `GESTOR_TS_DIR`). |
 | `unpdf` y `pypdf` no son el mismo extractor. | La paridad se comprueba con los 12 PDF de demostración, no con cualquier PDF: otro documento podría dar un texto algo distinto. |
-| `paridad-pdf.json` se genera a mano. | Si se olvida regenerarlo, la prueba compara contra una versión antigua de Python. |
+| `paridad-pdf.json` y la copia de los PDF se actualizan a mano. | Si se olvida regenerarlos, la prueba compara contra una versión antigua de Python. |
 | El gestor en TypeScript no se despliega en Azure con los scripts actuales. | Sigue siendo una alternativa para local y para las pruebas. |
-| Solo aplica `backend/sql/001_esquema.sql` (o el fichero de `ESQUEMA_SQL`). | El de Python aplica en orden todos los `backend/sql/*.sql`. Hoy solo hay uno, pero un segundo fichero de esquema no llegaría al gestor en TypeScript sin cambiar `db.ts` y el `Dockerfile`. |
+| El esquema `gestor` está escrito dos veces: en `backend/sql/001_esquema.sql` y en `sql/gestor.sql` del otro repositorio. | Un cambio en esas tablas hay que hacerlo en los dos ficheros; si no, el gestor TS arrancaría sobre una base nueva con un esquema distinto. |
 
 ## Dónde está en el código
 
+En este repositorio:
+
 | Fichero | Qué contiene |
 | --- | --- |
-| [`gestor-ts/src/servidor.ts`](../gestor-ts/src/servidor.ts) | El punto de entrada de producción. |
-| [`gestor-ts/src/arranque.ts`](../gestor-ts/src/arranque.ts) | `arrancarGestor`: ajustes, el cerrojo de la base, la escucha y la parada ordenada. |
-| [`gestor-ts/src/servidor-pruebas.ts`](../gestor-ts/src/servidor-pruebas.ts) | El arranque solo para pruebas, con JWKS falso y embebedor determinista. |
-| [`gestor-ts/src/base-de-test.ts`](../gestor-ts/src/base-de-test.ts) | `comprobarBaseDeTest`: que el nombre de la base contenga «test». |
-| [`gestor-ts/src/app.ts`](../gestor-ts/src/app.ts) | `crearApp`: rutas, `cabeceraBearerEstricta`, `requireBearerAuth`, protección del transporte, el manejador MCP sin sesión y `errorInesperado`. |
-| [`gestor-ts/src/bandeja.ts`](../gestor-ts/src/bandeja.ts) | `POST /bandeja`: token, límite de 10 MB, nombre seguro y extracción. |
-| [`gestor-ts/src/mcp/servidor-mcp.ts`](../gestor-ts/src/mcp/servidor-mcp.ts) | Las cuatro herramientas y sus permisos. |
-| [`gestor-ts/src/mcp/llamante.ts`](../gestor-ts/src/mcp/llamante.ts) | El `Llamante` inmutable y `llamanteDe`. |
-| [`gestor-ts/src/identidad/validador.ts`](../gestor-ts/src/identidad/validador.ts) | `ValidadorEntra`, `verificarTokenGestor` y `ErrorToken`. |
-| [`gestor-ts/src/dominio/repositorio.ts`](../gestor-ts/src/dominio/repositorio.ts) | El acceso SQL: guardar, obtener, buscar, describir y archivar. |
-| [`gestor-ts/src/dominio/texto.ts`](../gestor-ts/src/dominio/texto.ts) | `extraerTexto` con `unpdf`. |
-| [`gestor-ts/src/dominio/extractores.ts`](../gestor-ts/src/dominio/extractores.ts) | Números de procedimiento y NIF. |
-| [`gestor-ts/src/dominio/embeddings.ts`](../gestor-ts/src/dominio/embeddings.ts) | Embeddings con Ollama o Azure OpenAI. |
-| [`gestor-ts/pruebas/generar_paridad.py`](../gestor-ts/pruebas/generar_paridad.py) | Genera `paridad-pdf.json` con el código de Python. |
-| [`gestor-ts/pruebas/interop_cliente_python.py`](../gestor-ts/pruebas/interop_cliente_python.py) | La prueba con el `ClienteGestorMCP` real: 13 comprobaciones. |
-| [`gestor-ts/Dockerfile`](../gestor-ts/Dockerfile) | La imagen en dos etapas. |
-| [`docker-compose.ts.yml`](../docker-compose.ts.yml) | Sustituye el servicio `gestor` por el de TypeScript. |
+| [`docker-compose.ts.yml`](../docker-compose.ts.yml) | Sustituye el servicio `gestor` por el de TypeScript, construido desde `../expedientes-gestor-ts`. |
+| [`Makefile`](../Makefile) | Los objetivos `arrancar-ts` y `tests-ts`. |
+| [`backend/pruebas_interop/interop_gestor_ts.py`](../backend/pruebas_interop/interop_gestor_ts.py) | La prueba con el `ClienteGestorMCP` real: 13 comprobaciones. |
+| [`backend/pruebas_interop/generar_paridad.py`](../backend/pruebas_interop/generar_paridad.py) | Genera `paridad-pdf.json` con el código de Python. |
+| [`scripts/base-test-ts.sh`](../scripts/base-test-ts.sh) | Crea la base `expedientes_test_ts` de la prueba si no existe. |
+
+En el repositorio `expedientes-gestor-ts` (rutas desde su raíz):
+
+| Fichero | Qué contiene |
+| --- | --- |
+| `README.md` | Qué es, el contrato, cómo se arranca y se prueba, y las variables de entorno. |
+| `src/servidor.ts` | El punto de entrada de producción. |
+| `src/arranque.ts` | `arrancarGestor`: ajustes, el cerrojo de la base, la escucha y la parada ordenada. |
+| `src/servidor-pruebas.ts` | El arranque solo para pruebas, con JWKS falso y embebedor determinista. |
+| `src/base-de-test.ts` | `comprobarBaseDeTest`: que el nombre de la base contenga «test». |
+| `src/app.ts` | `crearApp`: rutas, `cabeceraBearerEstricta`, `requireBearerAuth`, protección del transporte, el manejador MCP sin sesión y `errorInesperado`. |
+| `src/bandeja.ts` | `POST /bandeja`: token, límite de 10 MB, nombre seguro y extracción. |
+| `src/mcp/servidor-mcp.ts` | Las cuatro herramientas y sus permisos. |
+| `src/mcp/llamante.ts` | El `Llamante` inmutable y `llamanteDe`. |
+| `src/identidad/validador.ts` | `ValidadorEntra`, `verificarTokenGestor` y `ErrorToken`. |
+| `src/dominio/repositorio.ts` | El acceso SQL: guardar, obtener, buscar, describir y archivar. |
+| `src/dominio/texto.ts` | `extraerTexto` con `unpdf`. |
+| `src/dominio/extractores.ts` | Números de procedimiento y NIF. |
+| `src/dominio/embeddings.ts` | Embeddings con Ollama o Azure OpenAI. |
+| `sql/gestor.sql` | El esquema `gestor`. |
+| `pruebas/paridad-pdf.json` y `pruebas/pdf/` | La fotografía de Python y la copia de los 12 PDF de demostración. |
+| `Dockerfile` | La imagen en dos etapas. |
+| `scripts/puerta.sh` y `.github/workflows/ci.yml` | Su puerta y su CI. |
 
 <!-- navegacion -->
 

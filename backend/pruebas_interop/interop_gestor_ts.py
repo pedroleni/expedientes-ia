@@ -1,16 +1,21 @@
 """Prueba de interoperabilidad: el cliente MCP real de Python contra el gestor en TypeScript.
 
-Arranca `src/servidor-pruebas.ts` en un puerto libre, con un JWKS falso y la base de test, carga
+El gestor en TypeScript vive en otro repositorio, `expedientes-gestor-ts`, en la carpeta hermana de
+`expedientes-ia` (otra ruta con `GESTOR_TS_DIR`). Esta prueba es de este repositorio porque usa su
+cliente; el servidor de pruebas es del otro.
+
+Arranca su `src/servidor-pruebas.ts` con `tsx` en un puerto libre, con un JWKS falso y la base de test, carga
 tres expedientes y una demanda con el repositorio de Python y llama a las cuatro herramientas con
-`ClienteGestorMCP` de `backend/src/expedientes/agente/cliente_gestor.py`, sin tocarlo. Al final sube
-un PDF a `POST /bandeja` con httpx, como `_enviar_a_bandeja` de `backend/src/expedientes/api/app.py`.
-Los tokens se firman con la clave de prueba de `backend/tests/identidad/claves_prueba.py`, cuya
+`ClienteGestorMCP` de `src/expedientes/agente/cliente_gestor.py`, sin tocarlo. Al final sube
+un PDF a `POST /bandeja` con httpx, como `_enviar_a_bandeja` de `src/expedientes/api/app.py`.
+Los tokens se firman con la clave de prueba de `tests/identidad/claves_prueba.py`, cuya
 parte pública es la del JWKS del servidor.
 
-No entra en la puerta. Se ejecuta con el entorno de `backend/` y `npm ci` hecho en `gestor-ts/`:
+No entra en la puerta. Se ejecuta con `make tests-ts`, o con el entorno de `backend/` y `npm ci` hecho en
+el repositorio del gestor:
 
     cd backend && DATABASE_URL_TEST=postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts \
-        uv run python ../gestor-ts/pruebas/interop_cliente_python.py
+        uv run python pruebas_interop/interop_gestor_ts.py
 
 Sale con 0 si todas las comprobaciones cuadran y con 1 si falla alguna.
 """
@@ -33,10 +38,11 @@ from urllib.parse import urlparse
 import httpx
 from jwt.algorithms import RSAAlgorithm
 
-RAIZ = Path(__file__).resolve().parents[2]
-GESTOR_TS = RAIZ / "gestor-ts"
+BACKEND = Path(__file__).resolve().parents[1]
+# El repositorio del gestor en TypeScript: por defecto, la carpeta hermana de este repositorio.
+GESTOR_TS = Path(os.environ.get("GESTOR_TS_DIR", BACKEND.parents[1] / "expedientes-gestor-ts"))
 # Para importar las claves y los datos de prueba de `backend/tests`, como hace pytest.
-sys.path.insert(0, str(RAIZ / "backend"))
+sys.path.insert(0, str(BACKEND))
 
 from expedientes.agente.cliente_gestor import ClienteGestorMCP, ErrorGestor, PermisoDenegado  # noqa: E402
 from expedientes.db import crear_pool  # noqa: E402
@@ -104,7 +110,7 @@ def escribir_jwks(clave: ClaveDePrueba, carpeta: Path) -> Path:
 def arrancar_gestor_ts(puerto: int, jwks: Path, log: Path) -> subprocess.Popen[bytes]:
     tsx = GESTOR_TS / "node_modules" / ".bin" / "tsx"
     if not tsx.exists():
-        raise SystemExit("Falta tsx: ejecuta `npm ci` en gestor-ts/")
+        raise SystemExit(f"Falta tsx: ejecuta `npm ci` en {GESTOR_TS}")
     host = f"127.0.0.1:{puerto}"
     entorno = {
         **os.environ,

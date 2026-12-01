@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Crea en el Postgres de Docker la base de test del gestor TS si no existe (por defecto,
-# expedientes_test_ts).
+# Crea en el Postgres de Docker la base de test de la prueba de interoperabilidad con el gestor TS
+# (`make tests-ts`) si no existe (por defecto, expedientes_test_ts).
 # `backend/sql/init` solo crea expedientes_test y solo al estrenar el volumen, así que en un volumen
 # que ya existía esta base falta. Nunca toca la base de la demo.
 # Uso: bash scripts/base-test-ts.sh [base]   (con el Postgres de docker-compose.yml en marcha)

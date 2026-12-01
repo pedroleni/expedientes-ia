@@ -74,9 +74,9 @@ flowchart TB
 
 | | |
 | --- | --- |
-| **Decisión** | Una segunda implementación del gestor en Node y TypeScript, con el mismo contrato, la misma base de datos y el token validado con `jose`. Se activa con `make arrancar-ts`. |
+| **Decisión** | Una segunda implementación del gestor en Node y TypeScript, en su propio repositorio (`expedientes-gestor-ts`), con el mismo contrato, la misma base de datos en local y el token validado con `jose`. Se activa con `make arrancar-ts`. |
 | **Se descartó** | Dejar solo Python; reescribir también el agente; sustituir la implementación de Python; un servidor MCP con sesiones. |
-| **Coste aceptado** | Dos implementaciones que mantener, un extractor de PDF distinto (`unpdf` frente a `pypdf`) y un fichero de paridad que hay que regenerar. |
+| **Coste aceptado** | Dos implementaciones que mantener en dos repositorios, el esquema `gestor` escrito dos veces, un extractor de PDF distinto (`unpdf` frente a `pypdf`) y un fichero de paridad que hay que regenerar. |
 
 ## Decisiones menores
 

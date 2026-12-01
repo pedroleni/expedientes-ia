@@ -54,7 +54,7 @@ flowchart LR
 | 14 | [Calidad, tests y CI](14-calidad-tests-y-ci.md) | La estrategia de tests, la puerta automática, GitHub Actions y el agente de revisión de clean code. |
 | 15 | [Cómo se construyó con IA](15-desarrollo-con-ia.md) | El método con Claude Code y agentes: plan, tareas en paralelo, revisiones, elección de modelo y lo que encontraron. |
 | 16 | [Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) | Los ADR resumidos, las decisiones menores, lo que falta y la hoja de ruta. |
-| 17 | [El gestor en TypeScript](17-gestor-en-typescript.md) | La segunda implementación del gestor: mismo contrato, librerías, validación del token con `jose`, paridad del PDF, arranque y prueba con el cliente Python. |
+| 17 | [El gestor en TypeScript](17-gestor-en-typescript.md) | La segunda implementación del gestor, en su propio repositorio: mismo contrato, librerías, validación del token con `jose`, paridad del PDF, arranque y prueba con el cliente Python. |
 | 18 | [Glosario](18-glosario.md) | Los términos de identidad, agentes, MCP y Azure que usa la documentación. |
 
 ## Por dónde empezar

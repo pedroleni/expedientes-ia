@@ -1,9 +1,10 @@
-# Sustituye el gestor de Python por el de TypeScript (gestor-ts/). Mismo servicio, mismo puerto 8001 y
-# misma URL para la API y el worker; el resto de la pila no cambia. El modo por defecto sigue siendo Python.
+# Sustituye el gestor de Python por el de TypeScript, que es otro repositorio: expedientes-gestor-ts, en
+# la carpeta hermana de esta. Mismo servicio, mismo puerto 8001 y misma URL para la API y el worker; el
+# resto de la pila no cambia. El modo por defecto sigue siendo Python.
 # Uso: make arrancar-ts (y make parar, como siempre).
 services:
   gestor:
     build:
-      context: .
-      dockerfile: gestor-ts/Dockerfile
+      context: ../expedientes-gestor-ts
+      dockerfile: Dockerfile
     command: ["node", "dist/servidor.js"]
