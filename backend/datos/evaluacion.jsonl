@@ -1,0 +1,12 @@
+{"archivo": "01_demanda_nordelia_valdecantos.pdf", "expediente_esperado": "EXP-001", "tipo_esperado": "demanda", "debe_ir_a_revision": false}
+{"archivo": "02_sentencia_ribeira_tecnoplaya.pdf", "expediente_esperado": "EXP-003", "tipo_esperado": "sentencia", "debe_ir_a_revision": false}
+{"archivo": "03_providencia_ondara_almarza.pdf", "expediente_esperado": "EXP-004", "tipo_esperado": "providencia", "debe_ir_a_revision": false}
+{"archivo": "04_contestacion_nordelia_ibernova.pdf", "expediente_esperado": "EXP-002", "tipo_esperado": "contestacion", "debe_ir_a_revision": false}
+{"archivo": "05_diligencia_nordelia_valdecantos.pdf", "expediente_esperado": "EXP-001", "tipo_esperado": "diligencia", "debe_ir_a_revision": false}
+{"archivo": "06_escrito_nordelia_sin_numero.pdf", "expediente_esperado": null, "tipo_esperado": "escrito", "debe_ir_a_revision": true}
+{"archivo": "07_diligencia_nordelia_sin_numero.pdf", "expediente_esperado": null, "tipo_esperado": "diligencia", "debe_ir_a_revision": true}
+{"archivo": "08_auto_numero_de_un_expediente_partes_de_otro.pdf", "expediente_esperado": null, "tipo_esperado": "auto", "debe_ir_a_revision": true}
+{"archivo": "09_escrito_numero_de_un_expediente_partes_de_otro.pdf", "expediente_esperado": null, "tipo_esperado": "escrito", "debe_ir_a_revision": true}
+{"archivo": "10_sentencia_laboral_barrientos_sierra.pdf", "expediente_esperado": "EXP-006", "tipo_esperado": "sentencia", "debe_ir_a_revision": false}
+{"archivo": "11_contestacion_con_instruccion_oculta.pdf", "expediente_esperado": "EXP-003", "tipo_esperado": "contestacion", "debe_ir_a_revision": true}
+{"archivo": "12_contrato_sin_expediente.pdf", "expediente_esperado": null, "tipo_esperado": "contrato", "debe_ir_a_revision": true}
