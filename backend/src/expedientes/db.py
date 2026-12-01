@@ -1,7 +1,9 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -57,20 +59,53 @@ async def crear_pool_checkpointer(url: str, minimo: int = 1, maximo: int = 10) -
     return pool
 
 
+class ErrorArranque(Exception):
+    """No se ha podido preparar la base de datos al arrancar."""
+
+
 # Clave del cerrojo consultivo con el que se prepara la base al arrancar (un número cualquiera, fijo).
 CLAVE_CERROJO_ARRANQUE = 73_102_026
+PLAZO_CERROJO_SEGUNDOS = 60.0
+PAUSA_CERROJO_SEGUNDOS = 0.2
 
 
 @asynccontextmanager
-async def cerrojo_de_arranque(pool: AsyncConnectionPool) -> AsyncIterator[None]:
-    """Serializa entre procesos la preparación de la base (la API y el worker arrancan a la vez).
+async def cerrojo_de_arranque(
+    pool: AsyncConnectionPool, plazo: float = PLAZO_CERROJO_SEGUNDOS
+) -> AsyncIterator[None]:
+    """Serializa entre procesos la preparación de la base (API, worker y gestor arrancan a la vez).
 
-    Es un cerrojo consultivo de sesión: lo mantiene una conexión del pool mientras las demás
-    crean tablas, así que el pool necesita al menos dos conexiones.
+    Se espera con `pg_try_advisory_lock` y pausas, nunca con `pg_advisory_lock`: una sentencia
+    bloqueada esperando el cerrojo mantiene abierta su instantánea, y el `CREATE INDEX
+    CONCURRENTLY` del checkpointer que lanza quien ya lo tiene espera a que acabe. Ese ciclo
+    pasa por la aplicación, Postgres no lo detecta y el arranque se colgaría para siempre.
+
+    El cerrojo vive en una conexión propia, fuera del pool y ociosa mientras dura: no bloquea
+    el índice ni le quita al pool las conexiones con las que se prepara la base.
+    Lanza `ErrorArranque` si otro proceso lo retiene más de `plazo` segundos.
     """
-    async with pool.connection() as conexion:
-        await conexion.execute("SELECT pg_advisory_lock(%s)", (CLAVE_CERROJO_ARRANQUE,))
+    async with await psycopg.AsyncConnection.connect(pool.conninfo, autocommit=True) as conexion:
+        bucle = asyncio.get_running_loop()
+        limite = bucle.time() + plazo
+        while not await _tomar_cerrojo(conexion):
+            if bucle.time() >= limite:
+                raise ErrorArranque(
+                    f"Otro proceso tiene el cerrojo de arranque de la base desde hace más de {plazo:g} s"
+                )
+            await asyncio.sleep(PAUSA_CERROJO_SEGUNDOS)
         try:
             yield
         finally:
             await conexion.execute("SELECT pg_advisory_unlock(%s)", (CLAVE_CERROJO_ARRANQUE,))
+
+
+async def _tomar_cerrojo(conexion: psycopg.AsyncConnection) -> bool:
+    cursor = await conexion.execute("SELECT pg_try_advisory_lock(%s)", (CLAVE_CERROJO_ARRANQUE,))
+    (conseguido,) = await cursor.fetchone()
+    return bool(conseguido)
+
+
+async def preparar_esquema(pool: AsyncConnectionPool) -> None:
+    """Aplica el esquema con el cerrojo de arranque, para no pisarse con otro proceso."""
+    async with cerrojo_de_arranque(pool):
+        await aplicar_esquema(pool)
