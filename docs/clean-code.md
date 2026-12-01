@@ -7,8 +7,11 @@ cualquier norma externa.
 ## Cómo se aplica
 
 1. **Puerta automática** (`make calidad`, es decir `bash scripts/clean_code.sh`): ruff
-   (`check` y `format --check`), pytest, `tsc --noEmit`, ESLint y vitest. Tiene que estar en
-   verde antes de abrir la PR.
+   (`check` y `format --check`) y pytest en el backend; `tsc --noEmit`, ESLint y vitest en el
+   frontend; y en el gestor TS (`gestor-ts/`), `npm run typecheck`, `npm run lint` y vitest
+   contra su base `expedientes_test_ts`, que el script crea si falta. Tiene que estar en verde
+   antes de abrir la PR. La prueba de interoperabilidad del gestor TS con el cliente de Python
+   no entra en la puerta: se ejecuta con `make tests-ts`.
 2. **Revisión del agente `clean-code`**, que es un agente de Claude Code y se ejecuta en
    local, sin claves de API. Revisa el diff contra `main` y devuelve el bloque «Revisión
    clean code», que se pega en la descripción de la PR.
@@ -64,6 +67,24 @@ cualquier norma externa.
 - **TS-09** Sin `eslint-disable`, `@ts-ignore` ni `@ts-expect-error` sin motivo escrito.
 - **TS-10** Accesibilidad básica: botones con `<button>`, campos con `<label>`, estados que
   no dependan solo del color.
+
+### El gestor en TypeScript (`gestor-ts/`)
+
+Las normas `TS-*` que no son de React y todas las de seguridad (`SEG-*`) se aplican también al
+gestor en TypeScript:
+
+- **TS-01** Nombres de dominio en español (`Llamante`, `ValidadorEntra`, `prepararBaseTest`).
+- **TS-02** Lo que llega de fuera se valida: los argumentos y las salidas de las herramientas
+  MCP con esquemas de zod (`mcp/servidor-mcp.ts`), sin `any`. Excepción: la respuesta JSON de
+  Ollama o de Azure OpenAI en `dominio/embeddings.ts` se lee con un `as` que solo nombra campos
+  opcionales de tipo `unknown`, y después se comprueba a mano lo mismo que comprueba
+  `embeddings.py`: que el vector sea una lista y que tenga 768 posiciones (cada una se
+  convierte con `Number`). Se admite porque es un solo campo de un servicio que el propio
+  sistema configura y porque así las dos implementaciones aceptan y rechazan las mismas
+  respuestas.
+- **TS-08** y **TS-09** Sin `catch` vacíos y sin `eslint-disable` sin motivo escrito.
+- **SEG-01** Ni el token, ni el texto de un documento, ni el mensaje de una excepción
+  inesperada salen en el log o en la respuesta: se registra el tipo del error.
 
 ## Seguridad
 
