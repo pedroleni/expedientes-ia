@@ -1,9 +1,7 @@
 import express from "express";
 import type pg from "pg";
 import type { Ajustes } from "./config.js";
-
-/** Función que valida un token de Entra y devuelve sus claims. La aporta la tarea de identidad. */
-export type Validador = (token: string) => Promise<Record<string, unknown>>;
+import type { ValidadorEntra } from "./identidad/validador.js";
 
 /** Función que calcula el embedding de un texto. La aporta la tarea de embeddings. */
 export type Embebedor = (texto: string) => Promise<number[]>;
@@ -11,7 +9,7 @@ export type Embebedor = (texto: string) => Promise<number[]>;
 export interface Dependencias {
   ajustes: Ajustes;
   pool: pg.Pool;
-  validador?: Validador;
+  validador?: ValidadorEntra;
   embeber?: Embebedor;
 }
 
