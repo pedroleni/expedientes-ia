@@ -87,3 +87,53 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+
+  gestor-ts:
+    name: Gestor TS
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: expedientes
+          POSTGRES_PASSWORD: expedientes
+          POSTGRES_DB: expedientes_test_ts
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gestor-ts/package-lock.json
+
+      - name: Instalar dependencias del gestor TS
+        working-directory: gestor-ts
+        run: npm ci
+
+      - name: Comprobación de tipos (tsc)
+        working-directory: gestor-ts
+        run: npm run typecheck
+
+      - name: Lint (eslint)
+        working-directory: gestor-ts
+        run: npm run lint
+
+      - name: Tests (vitest)
+        working-directory: gestor-ts
+        env:
+          DATABASE_URL_TEST: postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts
+        run: npx vitest run
+
+      - name: Build
+        working-directory: gestor-ts
+        run: npm run build

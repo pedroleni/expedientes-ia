@@ -3,7 +3,7 @@ import pgvector from "pgvector/pg";
 import { aplicarEsquema, conCerrojoDeArranque, crearPool } from "../src/db.js";
 
 export const URL_TEST =
-  process.env.DATABASE_URL_TEST ?? "postgresql://expedientes:expedientes@localhost:5433/expedientes_test";
+  process.env.DATABASE_URL_TEST ?? "postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts";
 export const DIMENSION = 768;
 
 export interface ExpedientePrueba {
