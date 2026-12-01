@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: expedientes
+          POSTGRES_PASSWORD: expedientes
+          POSTGRES_DB: expedientes_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias del backend
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Lint (ruff check)
+        working-directory: backend
+        run: uv run ruff check
+
+      - name: Formato (ruff format)
+        working-directory: backend
+        run: uv run ruff format --check
+
+      - name: Tests (pytest)
+        working-directory: backend
+        env:
+          DATABASE_URL_TEST: postgresql://expedientes:expedientes@localhost:5433/expedientes_test
+        run: uv run pytest -q
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias del frontend
+        working-directory: frontend
+        run: npm ci
+
+      - name: Comprobación de tipos (tsc)
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Lint (eslint)
+        working-directory: frontend
+        run: npx eslint .
+
+      - name: Tests (vitest)
+        working-directory: frontend
+        run: npx vitest run
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
