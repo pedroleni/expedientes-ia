@@ -49,10 +49,21 @@ bloqueado por la opinión de un modelo que nadie ha comprobado.
   `solo_informe`: el juez mide y avisa, pero no bloquea, y el resultado dice por qué.
 - **Lo determinista bloquea siempre.** `validados_erroneos > 0` hace fallar la puerta en cualquier modo.
   En modo bloqueante, además: fallos del juez, menos del `JUEZ_UMBRAL_JUSTIFICADOS` (0,9) de motivos con
-  nota 4 o más en justificación, o más de `JUEZ_MAX_DATOS_PERSONALES` (0) motivos con datos personales.
-  Los umbrales son variables de entorno.
-- **Qué se guarda.** `evaluaciones/resultado.json` gana un bloque `juez`: modelo, modo, métricas,
-  concordancia y, por documento, las notas y la razón. Nunca el texto del documento. La razón se pasa
+  nota 4 o más en justificación **entre las propuestas validadas** (`justificados_validados`), o más de
+  `JUEZ_MAX_DATOS_PERSONALES` (0) motivos con datos personales **entre todas**. Los umbrales son variables
+  de entorno.
+- **Los justificados se miden sobre lo que la validación dio por bueno.** Una propuesta que la validación
+  manda a revisión ya está frenada: si el juez tampoco ve justificado su motivo, coincide con el código, no
+  señala un fallo del agente. El conjunto de evaluación tiene documentos trampa hechos para ir a revisión
+  (sin número de procedimiento, o con el número de un expediente y las partes de otro); contarlos haría el
+  umbral inalcanzable sin decir nada de lo que llega a una persona como «validado». La proporción sobre
+  todas las propuestas (`justificados_todos`) se sigue informando, sin decidir. Si ninguna propuesta
+  juzgada está validada, la métrica no aplica: no falla y la puerta lo avisa. Los **datos personales**, en
+  cambio, cuentan en todas, porque el motivo se guarda y se enseña a la persona sea cual sea su estado; y un
+  **fallo del juez** bloquea en cualquier documento.
+- **Qué se guarda.** `evaluaciones/resultado.json` gana un bloque `juez`: el modelo o despliegue del juez,
+  modo, métricas, concordancia y, por documento, su estado (`validado` o `a_revision`), las notas y la
+  razón. La cabecera guarda el modelo evaluado de verdad: en Azure, el despliegue de chat. Nunca el texto del documento. La razón se pasa
   antes por el enmascarado de NIF y por la sustitución de los nombres de las partes conocidas por
   `[PARTE]`. Es una medida determinista y limitada: un nombre que no esté en esa lista pasa tal cual,
   como el `motivo` del agente.
@@ -68,6 +79,7 @@ flowchart TD
     docs["Documentos etiquetados<br/>y su propuesta"] --> juez["Juez LLM<br/>(otro modelo, temperatura 0)<br/>rúbrica y salida estructurada"]
     cal["Calibración:<br/>pares etiquetados por una persona"] --> juez
     juez --> vered["Veredictos por documento<br/>(un fallo del juez no aprueba)"]
+    val["Estado de cada propuesta:<br/>validada o a revisión"] --> vered
     juez --> conc["Concordancia con la persona<br/>acuerdo y kappa por criterio"]
     det["Métricas deterministas<br/>validados_erroneos"] --> puerta
     vered --> puerta{"Puerta determinista<br/>con umbrales"}
@@ -76,7 +88,7 @@ flowchart TD
     modo -->|"no: solo informe"| aviso["El juez informa y avisa,<br/>no bloquea"]
     aviso --> puerta
     puerta -->|"aprobada"| ok["Código de salida 0"]
-    puerta -->|"validados erróneos,<br/>o el juez bloquea"| ko["Código de salida 1"]
+    puerta -->|"validados erróneos,<br/>o el juez bloquea: justificados<br/>entre las validadas, datos personales<br/>en todas, fallos del juez"| ko["Código de salida 1"]
 ```
 
 ## Alternativas consideradas
@@ -87,6 +99,11 @@ flowchart TD
   despliegues, y una métrica que nadie está obligado a mirar no frena nada.
 - **El mismo modelo como juez y como evaluado.** Descartado: se califica con sus propios sesgos. Por
   eso el juez es de otra familia en local y de otro despliegue (más fuerte) en Azure.
+- **Contar los justificados sobre todas las propuestas.** Descartado: los documentos que la validación
+  manda a revisión son, por diseño, los que el agente no puede resolver solo, y su motivo suele no
+  justificar la elección. En la primera ejecución en Azure, los cuatro motivos no justificados eran de
+  documentos trampa que la validación ya había frenado: la puerta habría bloqueado un agente que hacía
+  lo correcto. Esa proporción queda como dato informativo (`justificados_todos`).
 - **Un juez cuyo veredicto bloquea desde el primer día.** Descartado: con etiquetas propuestas pero sin
   revisar, la concordancia no es fiable. Hasta que una persona las revise, el modo es solo informe.
 

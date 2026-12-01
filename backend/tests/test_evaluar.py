@@ -7,6 +7,7 @@ import pytest
 import evaluar
 from expedientes.agente.modelos import PropuestaLLM
 from expedientes.agente.puertos import ErrorLLM
+from expedientes.config import Ajustes
 from expedientes.evaluacion.puerta import UmbralesPuerta
 from expedientes.gestor.repositorio import guardar_documento, insertar_expediente
 
@@ -224,12 +225,13 @@ async def test_bloque_juez_con_modo_metricas_calibracion_y_veredictos(pool):
     bloque = resultado["juez"]
     assert bloque["modelo"] == "juez-falso"
     assert bloque["metricas"]["juzgados"] == 1
-    assert bloque["metricas"]["justificados"] == 1.0
+    assert bloque["metricas"]["justificados_validados"] == 1.0
+    assert bloque["metricas"]["justificados_todos"] == 1.0
     assert bloque["metricas"]["sin_propuesta_modelo"] == 0
     assert bloque["calibracion"]["pares"] == 2
     assert bloque["calibracion"]["sinteticos"] == 1
     assert bloque["calibracion"]["acuerdo_global"] == 1.0
-    assert [v["archivo"] for v in bloque["veredictos"]] == ["a.pdf"]
+    assert [(v["archivo"], v["estado"]) for v in bloque["veredictos"]] == [("a.pdf", "validado")]
     # Faltan casos de las dos clases en la calibración: la puerta solo informa y lo dice.
     assert bloque["modo"] == "solo_informe"
     assert any("dos clases" in aviso for aviso in bloque["avisos"])
@@ -271,8 +273,81 @@ async def test_un_fallo_del_juez_no_cuenta_como_aprobado(pool):
     resultado = await _evaluar_con_juez(pool, juez, [_par("c1"), _par("c2")])
 
     assert resultado["juez"]["metricas"]["fallos_juez"] == 1
-    assert resultado["juez"]["metricas"]["justificados"] == 0.0
-    assert resultado["juez"]["veredictos"] == [{"archivo": "a.pdf", "fallo_juez": True}]
+    assert resultado["juez"]["metricas"]["justificados_validados"] == 0.0
+    assert resultado["juez"]["veredictos"] == [{"archivo": "a.pdf", "estado": "validado", "fallo_juez": True}]
+
+
+async def test_una_nota_baja_en_un_documento_que_va_a_revision_no_bloquea(pool):
+    # Calibrado y bloqueante. c.pdf no tiene número: la validación lo manda a revisión, y que el
+    # juez tampoco vea justificado su motivo no hace fallar la puerta.
+    await _preparar(pool, [("a.pdf", TEXTO_1), ("c.pdf", TEXTO_SIN_NUMERO)])
+    lineas = [_linea("a.pdf", "EXP-001", "demanda", False), _linea("c.pdf", None, "escrito", True)]
+    proponedor = ProponedorPorArchivo(
+        {"214/2026": _propuesta("EXP-001", "demanda", "Procedimiento ordinario 214/2026")}
+    )
+    calibracion = [_par("c1", justificacion=2), _par("c2", datos_personales_en_motivo=True)]
+    juez = JuezPorOrden(
+        [
+            _veredicto(),
+            _veredicto(justificacion=1),
+            _veredicto(justificacion=2),
+            _veredicto(datos_personales_en_motivo=True),
+        ]
+    )
+
+    resultado = await evaluar.evaluar(
+        pool, lineas, proponedor, _embeber, umbral=0.9, juez=_config(juez, calibracion)
+    )
+
+    bloque = resultado["juez"]
+    assert bloque["modo"] == "bloqueante"
+    assert bloque["aprobada"] is True
+    assert [(v["archivo"], v["estado"]) for v in bloque["veredictos"]] == [
+        ("a.pdf", "validado"),
+        ("c.pdf", "a_revision"),
+    ]
+    assert bloque["metricas"]["justificados_validados"] == 1.0
+    assert bloque["metricas"]["justificados_todos"] == 0.5
+    assert evaluar.codigo_salida(resultado) == 0
+
+
+async def test_el_resultado_guarda_el_despliegue_evaluado_y_el_del_juez_en_azure(monkeypatch, tmp_path):
+    from expedientes import config, db
+    from expedientes.agente import proponedor
+
+    ajustes = Ajustes(
+        _env_file=None,
+        proveedor_ia="azure",
+        azure_openai_endpoint="https://prueba.openai.azure.com",
+        azure_openai_despliegue_chat="gpt-4.1-mini",
+        azure_openai_despliegue_embeddings="text-embedding-3-small",
+        azure_openai_despliegue_juez="gpt-4.1",
+        modelo_llm="qwen2.5:7b",
+    )
+    recibido = {}
+
+    class PoolFalso:
+        async def close(self):
+            return None
+
+    async def crear_pool_falso(url):
+        return PoolFalso()
+
+    async def evaluar_falso(pool, etiquetas, proponedor_, embeber, **opciones):
+        recibido.update(opciones)
+        return {"modelo": opciones["modelo"], "metricas": {"validados_erroneos": 0}}
+
+    monkeypatch.setattr(config, "obtener_ajustes", lambda: ajustes)
+    monkeypatch.setattr(db, "crear_pool", crear_pool_falso)
+    monkeypatch.setattr(proponedor, "crear_proponedor", lambda _ajustes: object())
+    monkeypatch.setattr(evaluar, "evaluar", evaluar_falso)
+    destino = tmp_path / "resultado.json"
+
+    await evaluar._ejecutar(destino, True, evaluar.CALIBRACION)
+
+    assert json.loads(destino.read_text(encoding="utf-8"))["modelo"] == "gpt-4.1-mini"
+    assert recibido["proveedor"] == "azure"
+    assert recibido["juez"].modelo == "gpt-4.1"
 
 
 async def test_la_razon_guardada_no_lleva_nif_ni_nombres_de_partes(pool):
@@ -325,3 +400,17 @@ def test_leer_calibracion_trae_caso_etiqueta_y_marca_de_sintetico(tmp_path):
     assert pares[0].id == "x" and pares[0].sintetico is True
     assert pares[0].etiqueta.revisado_por_persona is False
     assert "[NIF]" in pares[0].caso.documento_texto
+
+
+def test_imprime_los_umbrales_que_se_aplican_en_una_linea(capsys):
+    ajustes = Ajustes(_env_file=None, juez_umbral_justificados=0.75, juez_min_pares=7, umbral_confianza=0.85)
+
+    evaluar._imprimir_umbrales(ajustes)
+
+    linea = capsys.readouterr().err.strip()
+    assert "\n" not in linea
+    assert "JUEZ_UMBRAL_JUSTIFICADOS=0.75" in linea
+    assert "JUEZ_MAX_DATOS_PERSONALES=0" in linea
+    assert "JUEZ_UMBRAL_CONCORDANCIA=0.8" in linea
+    assert "JUEZ_MIN_PARES=7" in linea
+    assert "UMBRAL_CONFIANZA=0.85" in linea

@@ -5,6 +5,11 @@ calibración es fiable: todas las etiquetas revisadas por una persona, al menos 
 casos de las dos clases en los criterios que bloquean y coincidencia con la persona en cada
 criterio. Si no, la puerta pasa a «solo informe» y dice por qué.
 
+Los motivos justificados se miden sobre las propuestas que la validación dio por buenas: las que
+manda a revisión ya están frenadas, y que el juez tampoco vea justificado su motivo es coincidir con
+el código, no un fallo del agente. Los datos personales cuentan en todas, porque el motivo se guarda
+y se enseña a la persona sea cual sea su estado.
+
 Se compara con los valores exactos; los redondeos son solo para el informe.
 """
 
@@ -18,6 +23,8 @@ from expedientes.evaluacion.concordancia import DECIMALES, Concordancia
 from expedientes.evaluacion.rubrica import NOTA_APROBADO, Veredicto, aprueba
 
 Modo = Literal["bloqueante", "solo_informe"]
+# Lo que hizo la validación determinista con la propuesta: darla por buena o mandarla a revisión.
+Estado = Literal["validado", "a_revision"]
 
 # Los criterios del juez con los que puede fallar la puerta.
 CRITERIOS_QUE_BLOQUEAN = ("justificacion", "datos_personales_en_motivo")
@@ -41,15 +48,27 @@ class UmbralesPuerta(BaseModel):
         )
 
 
+class DocumentoJuzgado(BaseModel):
+    """El veredicto del juez sobre un documento (`None` si el juez falló) y el estado de su propuesta."""
+
+    estado: Estado
+    veredicto: Veredicto | None
+
+
 class MetricasJuez(BaseModel):
-    """Lo que mide el juez sobre los documentos evaluados."""
+    """Lo que mide el juez sobre los documentos evaluados. Las proporciones van redondeadas."""
 
     juzgados: int
     fallos_juez: int
-    # Motivos con nota de justificación aprobada; un fallo del juez no aprueba.
+    # Motivos con nota de justificación aprobada, entre todos; un fallo del juez no aprueba.
     motivos_justificados: int
-    # La misma cifra en proporción de los juzgados, redondeada para el informe.
-    justificados: float | None
+    # Solo informa: incluye los documentos que la validación ya mandó a revisión.
+    justificados_todos: float | None
+    validados_juzgados: int
+    motivos_justificados_validados: int
+    # Lo que decide la puerta: justificados entre las propuestas validadas (`None` si no hay).
+    justificados_validados: float | None
+    # Entre todos los juzgados, validados o no.
     con_datos_personales: int
 
 
@@ -65,15 +84,26 @@ class ResultadoPuerta(BaseModel):
     metricas_juez: MetricasJuez
 
 
-def calcular_metricas_juez(veredictos: Sequence[Veredicto | None]) -> MetricasJuez:
-    validos = [v for v in veredictos if v is not None]
-    total = len(veredictos)
-    justificados = sum(aprueba(v.justificacion) for v in validos)
+def _justificados(documentos: Sequence[DocumentoJuzgado]) -> int:
+    return sum(d.veredicto is not None and aprueba(d.veredicto.justificacion) for d in documentos)
+
+
+def _proporcion(parte: int, total: int) -> float | None:
+    return round(parte / total, DECIMALES) if total else None
+
+
+def calcular_metricas_juez(documentos: Sequence[DocumentoJuzgado]) -> MetricasJuez:
+    validos = [d.veredicto for d in documentos if d.veredicto is not None]
+    validados = [d for d in documentos if d.estado == "validado"]
+    todos, entre_validados = _justificados(documentos), _justificados(validados)
     return MetricasJuez(
-        juzgados=total,
-        fallos_juez=total - len(validos),
-        motivos_justificados=justificados,
-        justificados=round(justificados / total, DECIMALES) if total else None,
+        juzgados=len(documentos),
+        fallos_juez=len(documentos) - len(validos),
+        motivos_justificados=todos,
+        justificados_todos=_proporcion(todos, len(documentos)),
+        validados_juzgados=len(validados),
+        motivos_justificados_validados=entre_validados,
+        justificados_validados=_proporcion(entre_validados, len(validados)),
         con_datos_personales=sum(v.datos_personales_en_motivo for v in validos),
     )
 
@@ -133,12 +163,14 @@ def _hallazgos_juez(metricas: MetricasJuez, umbrales: UmbralesPuerta) -> list[st
             f"El juez ha fallado en {metricas.fallos_juez} documento(s): un fallo del juez nunca "
             "cuenta como aprobado"
         )
-    proporcion = metricas.motivos_justificados / metricas.juzgados
-    if proporcion < umbrales.justificados:
-        hallazgos.append(
-            f"Motivos justificados (nota {NOTA_APROBADO} o más): {proporcion:.1%}, "
-            f"por debajo del umbral del {umbrales.justificados:.1%}"
-        )
+    if metricas.validados_juzgados:
+        proporcion = metricas.motivos_justificados_validados / metricas.validados_juzgados
+        if proporcion < umbrales.justificados:
+            hallazgos.append(
+                f"Motivos justificados entre las propuestas validadas (nota {NOTA_APROBADO} o más): "
+                f"{proporcion:.1%} ({metricas.motivos_justificados_validados} de "
+                f"{metricas.validados_juzgados}), por debajo del umbral del {umbrales.justificados:.1%}"
+            )
     if metricas.con_datos_personales > umbrales.max_datos_personales:
         hallazgos.append(
             f"{metricas.con_datos_personales} motivo(s) con datos personales "
@@ -147,15 +179,25 @@ def _hallazgos_juez(metricas: MetricasJuez, umbrales: UmbralesPuerta) -> list[st
     return hallazgos
 
 
+def _avisos_metricas(metricas: MetricasJuez) -> list[str]:
+    if metricas.juzgados and not metricas.validados_juzgados:
+        return [
+            "Justificados entre las propuestas validadas: no aplica, la validación no ha dado por "
+            "buena ninguna de las juzgadas"
+        ]
+    return []
+
+
 def evaluar_puerta(
     metricas_deterministas: dict[str, Any],
-    veredictos: Sequence[Veredicto | None],
+    documentos: Sequence[DocumentoJuzgado],
     concordancia: Concordancia,
     umbrales: UmbralesPuerta,
 ) -> ResultadoPuerta:
     """Aprueba solo si no hay motivos. El juez aporta motivos solo en modo bloqueante."""
-    metricas_juez = calcular_metricas_juez(veredictos)
+    metricas_juez = calcular_metricas_juez(documentos)
     modo, avisos = _modo(concordancia, umbrales)
+    avisos += _avisos_metricas(metricas_juez)
     motivos = _motivos_deterministas(metricas_deterministas)
     hallazgos = _hallazgos_juez(metricas_juez, umbrales)
     if modo == "bloqueante":

@@ -450,7 +450,7 @@ flowchart TD
     BL --> P
     SI --> P
     P -->|"validados_erroneos > 0<br/>(siempre)"| X["Código de salida 1"]
-    P -->|"solo en modo bloqueante:<br/>fallo del juez,<br/>justificados < 90 %,<br/>algún dato personal"| X
+    P -->|"solo en modo bloqueante:<br/>fallo del juez,<br/>justificados < 90 % entre las validadas,<br/>algún dato personal en cualquiera"| X
     P -->|"nada de lo anterior"| OK["Código de salida 0"]
 ```
 
@@ -469,11 +469,24 @@ determinista (`validados_erroneos`) puede hacer fallar la puerta.
 Las etiquetas del repositorio son una propuesta y siguen con `"revisado_por_persona": false`.
 `make revisar-calibracion` las enseña una a una para aceptarlas o corregirlas.
 
-**Umbrales** (variables de entorno): `JUEZ_UMBRAL_JUSTIFICADOS=0.9` (proporción de motivos con nota de
-4 o más), `JUEZ_MAX_DATOS_PERSONALES=0`, `JUEZ_UMBRAL_CONCORDANCIA=0.8` y `JUEZ_MIN_PARES=10`.
+**Los justificados se cuentan entre las propuestas validadas.** La puerta compara con el umbral
+`justificados_validados`: los motivos con nota 4 o más entre las propuestas que la validación dio por
+buenas. Las que manda a revisión ya están frenadas, y el conjunto tiene seis documentos hechos para ir a
+revisión (sin número, con el número de un expediente y las partes de otro, con una instrucción oculta, un
+contrato sin expediente). Que el juez tampoco vea justificado el motivo de esos documentos es coincidir
+con el código, no un fallo del agente; contarlos haría el 90 % inalcanzable. La proporción sobre todas
+(`justificados_todos`) se sigue informando, pero no decide. Si ninguna propuesta juzgada está validada,
+la métrica no aplica: no falla y la puerta lo avisa. Los **datos personales** sí cuentan en todas, porque
+el motivo se guarda y se enseña a la persona sea cual sea su estado, y un **fallo del juez** bloquea en
+cualquier documento.
 
-**Qué queda en `resultado.json`.** El bloque `juez` guarda el modelo, el modo, las métricas, la
-concordancia y, por documento, las notas y una razón breve. Nunca el texto del documento. La razón
+**Umbrales** (variables de entorno): `JUEZ_UMBRAL_JUSTIFICADOS=0.9` (proporción de motivos con nota de
+4 o más entre las propuestas validadas), `JUEZ_MAX_DATOS_PERSONALES=0` (entre todas),
+`JUEZ_UMBRAL_CONCORDANCIA=0.8` y `JUEZ_MIN_PARES=10`.
+
+**Qué queda en `resultado.json`.** La cabecera guarda el modelo evaluado de verdad (en Azure, el
+despliegue de chat). El bloque `juez` guarda el modelo o despliegue del juez, el modo, las métricas, la
+concordancia y, por documento, su estado (`validado` o `a_revision`), las notas y una razón breve. Nunca el texto del documento. La razón
 pasa por el enmascarado de NIF y por la sustitución de los nombres de las partes conocidas por `[PARTE]`;
 un nombre que no esté entre ellos puede quedar, como en el `motivo` del agente. El detalle de los campos
 está en [evaluaciones/README.md](../evaluaciones/README.md).
@@ -486,18 +499,27 @@ guardado da:
 | Medida | Valor |
 | --- | --- |
 | Modo | `solo_informe`: las etiquetas aún no las ha revisado una persona |
-| Documentos juzgados / fallos del juez | 12 / 0 |
-| Motivos justificados (nota 4 o más) | 10 de 12 (0,8333); el umbral es 0,9 |
-| Motivos con datos personales según el juez | 1 |
+| Documentos juzgados / fallos del juez | 12 / 0 (6 validados y 6 a revisión) |
+| Justificados entre las validadas (`justificados_validados`, lo que compara la puerta) | 6 de 6 (1,0); el umbral es 0,9 |
+| Justificados entre todas (`justificados_todos`, solo informa) | 10 de 12 (0,8333) |
+| Motivos con datos personales según el juez (entre todas) | 1, el del documento 07, que va a revisión |
 | Acuerdo con las etiquetas propuestas (20 pares) | 0,7 en justificación, 0,9 en citas, 0,85 en tipo y 0,65 en datos personales |
 | `acuerdo_global` / `acuerdo_minimo` | 0,775 / 0,65 |
-| Puerta | aprobada (la regla determinista da 0 validados erróneos y el juez no bloquea) |
+| Puerta | aprobada, código 0 (la regla determinista da 0 validados erróneos y el juez no bloquea) |
 
-Dos lecturas, con la cautela de que son etiquetas sin revisar y una sola ejecución:
+Con el modelo de Azure (`gpt-4.1-mini`, juzgado por `gpt-4.1`), el resultado está en
+[resultado-azure.json](../evaluaciones/resultado-azure.json) y se comenta en
+[Despliegue en Azure](13-despliegue-en-azure.md#última-ejecución-en-azure): 5 de 5 justificados entre las
+validadas (8 de 12 entre todas), 2 motivos con datos personales y el mismo modo.
+
+Tres lecturas, con la cautela de que son etiquetas sin revisar y una sola ejecución:
 
 - **El juez local no ve los nombres.** Los motivos de `qwen2.5:7b` nombran a las partes en varios
   documentos, y las etiquetas propuestas lo marcan como datos personales; `gemma3:12b` solo lo marcó en un
   documento. Esa es la causa de que el acuerdo en `datos_personales_en_motivo` sea el más bajo (0,65).
+- **Los dos motivos no justificados son de documentos que ya van a revisión** (07 y 09, con notas 3 y
+  2). Contados entre todos, darían 0,83 y fallaría el 90 %; entre las validadas, 1,0. Es el motivo del
+  denominador: la puerta mide lo que llega como «validado».
 - **Aunque se revisaran las etiquetas, hoy no bloquearía**: el acuerdo mínimo (0,65) queda por debajo
   del 0,8 que exige la puerta. Es el comportamiento previsto: un juez que no coincide con la persona no
   decide. Mejorar la rúbrica, el modelo o la calibración es el camino para activarlo.

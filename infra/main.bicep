@@ -75,6 +75,16 @@ param modeloEmbeddings Modelo = {
   capacidad: 10
 }
 
+// El juez de la evaluación que azure-subir.sh ejecuta antes de la fase 2. Es un modelo más fuerte
+// que el de chat y nunca el mismo. En swedencentral hay cuota Standard (regional) para gpt-4.1, no
+// DataZoneStandard ni GlobalStandard. Se paga por token: la capacidad no cuesta, solo limita el ritmo.
+param modeloJuez Modelo = {
+  nombre: 'gpt-4.1'
+  version: '2025-04-14'
+  sku: 'Standard'
+  capacidad: 30
+}
+
 param azureOpenaiApiVersion string = '2024-10-21'
 
 var sufijo = uniqueString(resourceGroup().id)
@@ -211,6 +221,7 @@ resource desplieguePuedeLeerSecretos 'Microsoft.Authorization/roleAssignments@20
 
 // --- Azure OpenAI ----------------------------------------------------------------------
 
+// azure-subir.sh lee las salidas de este despliegue por su nombre, «openai».
 module openai 'modulos/openai.bicep' = {
   name: 'openai'
   params: {
@@ -219,6 +230,8 @@ module openai 'modulos/openai.bicep' = {
     etiquetas: etiquetas
     modeloChat: modeloChat
     modeloEmbeddings: modeloEmbeddings
+    modeloJuez: modeloJuez
+    versionApi: azureOpenaiApiVersion
     principales: [
       {
         id: identidad.properties.principalId

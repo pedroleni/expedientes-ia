@@ -6,12 +6,17 @@ configurado el entorno (en local, Ollama). No pasa por MCP ni por Entra: mide el
 no la autenticación. Trabaja sobre una base aparte, `expedientes_eval`, para no tocar la de
 la demo, y escribe `resultado.json` en esta carpeta.
 
+`resultado-azure.json` es lo mismo con el modelo de Azure (`gpt-4.1-mini`, juzgado por `gpt-4.1`): lo
+escribe `scripts/azure-subir.sh` en la evaluación que hace antes de desplegar, sobre la base
+`expedientes_eval_azure` ([Despliegue en Azure](../docs/13-despliegue-en-azure.md)).
+
 Requisitos: Postgres en `localhost:5433` con la base `expedientes_eval` creada, y Ollama
 en `localhost:11434` con `qwen2.5:7b` y `nomic-embed-text` (y `gemma3:12b` si se usa el juez).
 
 ## Cómo leer `resultado.json`
 
-Cabecera: `fecha`, `proveedor`, `modelo` y `umbral_confianza`.
+Cabecera: `fecha`, `proveedor`, `modelo` (el evaluado: en Ollama, `MODELO_LLM`; en Azure, el despliegue
+de chat) y `umbral_confianza`.
 
 | Métrica | Significado |
 | --- | --- |
@@ -39,14 +44,20 @@ rúbrica. Añade al fichero un bloque `juez`. El motivo del diseño está en el
 | `aprobada` | Resultado de la puerta, que decide el código de salida (incluye `validados_erroneos`). |
 | `motivos` | Por qué ha fallado la puerta; vacío si ha pasado. |
 | `avisos` | Por qué el juez solo informa y lo que habría bloqueado. |
-| `metricas` | `juzgados`, `fallos_juez`, `motivos_justificados`, `justificados` (proporción con nota 4 o más), `con_datos_personales` y `sin_propuesta_modelo`. |
+| `metricas` | `juzgados`, `fallos_juez`; `motivos_justificados` y `justificados_todos` (con nota 4 o más, entre todas las juzgadas; solo informa); `validados_juzgados`, `motivos_justificados_validados` y `justificados_validados` (lo mismo entre las propuestas que la validación dio por buenas: **es lo que compara la puerta**, y vale `null` si no hay ninguna); `con_datos_personales` (entre todas) y `sin_propuesta_modelo`. |
 | `calibracion` | Pares usados, cuántos son sintéticos, acuerdo con las etiquetas por criterio (`coincidencias`, `acuerdo`, `kappa`, `dos_clases`), `acuerdo_global`, `acuerdo_minimo` y `etiquetas_revisadas`. |
-| `veredictos` | Por documento: las notas y una razón breve (con NIF enmascarados y los nombres de las partes sustituidos por `[PARTE]`). Un `fallo_juez` cuenta como no justificado. |
+| `veredictos` | Por documento: su `estado` (`validado` o `a_revision`, lo que hizo la validación con la propuesta), las notas y una razón breve (con NIF enmascarados y los nombres de las partes sustituidos por `[PARTE]`). Un `fallo_juez` cuenta como no justificado. |
 
 Un documento en el que el modelo evaluado no dio propuesta (`error_llm`) no se juzga: se cuenta en
 `sin_propuesta_modelo` y no entra en la proporción de justificados.
 
-**Umbrales** (variables de entorno): `JUEZ_UMBRAL_JUSTIFICADOS=0.9`, `JUEZ_MAX_DATOS_PERSONALES=0`,
+Los justificados que deciden son los de las propuestas **validadas**: las que la validación manda a
+revisión ya están frenadas, y el conjunto incluye seis documentos hechos para ir a revisión. Que el juez
+no vea justificado su motivo coincide con el código; contarlos haría el umbral inalcanzable. Los datos
+personales cuentan en todas, porque el motivo se guarda y se enseña sea cual sea su estado. El porqué
+está en el [ADR 0007](../docs/adr/0007-juez-llm-detras-de-una-puerta-determinista.md).
+
+**Umbrales** (variables de entorno): `JUEZ_UMBRAL_JUSTIFICADOS=0.9` (sobre `justificados_validados`), `JUEZ_MAX_DATOS_PERSONALES=0`,
 `JUEZ_UMBRAL_CONCORDANCIA=0.8` y `JUEZ_MIN_PARES=10`.
 
 ### La calibración y cómo revisarla

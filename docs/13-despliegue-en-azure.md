@@ -106,7 +106,7 @@ flowchart LR
 | `id-expedientes` | `Key Vault Secrets User` | El Key Vault | Resolver las referencias a secretos. |
 | `id-expedientes` | `Cognitive Services OpenAI User` | La cuenta de Azure OpenAI | Pedir completados y embeddings. |
 | Quien ejecuta `azure-subir.sh` | `Key Vault Secrets User` | El Key Vault | Leer la contraseña de Postgres al volver a desplegar y la URL de la base. |
-| Quien ejecuta `azure-subir.sh` | `Cognitive Services OpenAI User` | La cuenta de Azure OpenAI | Generar los embeddings de los datos de demo desde su equipo. |
+| Quien ejecuta `azure-subir.sh` | `Cognitive Services OpenAI User` | La cuenta de Azure OpenAI | Generar los embeddings de los datos de demo y ejecutar la evaluación con el juez desde su equipo. |
 
 Los roles se asignan por RBAC en `main.bicep` y en `modulos/openai.bicep`. En el código, esa identidad se
 usa con `ManagedIdentityCredential(client_id=...)` cuando `AZURE_CLIENT_ID_IDENTIDAD` está definida (la
@@ -146,11 +146,24 @@ entorno ([ADR 0005](adr/0005-proveedor-de-ia-intercambiable.md)).
 | --- | --- | --- | --- |
 | Chat | `gpt-4.1-mini` (versión `2025-04-14`) | `Standard` (regional) | 10 (miles de tokens por minuto) |
 | Embeddings | `text-embedding-3-small` (versión `1`) | `DataZoneStandard` (zona de datos de la UE) | 10 |
+| Juez de la evaluación | `gpt-4.1` (versión `2025-04-14`) | `Standard` (regional) | 30 |
 
 El modelo de chat es `gpt-4.1-mini` porque el proponedor usa `temperature=0` y salida estructurada con
 JSON Schema; los modelos de razonamiento de la familia GPT-5 no admiten esa temperatura. El nombre del
-despliegue es el del modelo. Los dos despliegues se crean uno detrás de otro (una misma cuenta no admite
+despliegue es el del modelo. Los despliegues se crean uno detrás de otro (una misma cuenta no admite
 crearlos en paralelo).
+
+El **juez** solo lo usa la evaluación que `azure-subir.sh` ejecuta antes de desplegar
+([la puerta](#la-puerta-evaluación-con-el-juez-antes-de-la-fase-2)); las apps no lo conocen. Es un modelo
+más fuerte que el evaluado y nunca el mismo ([ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)).
+En `swedencentral` la suscripción tiene cuota `Standard` para `gpt-4.1` (50 000 tokens por minuto) y
+ninguna en `DataZoneStandard` ni en `GlobalStandard`, así que es regional, como el chat: los datos no
+salen de Suecia. Se paga por token, no por capacidad. El margen con 30 000 tokens por minuto es
+justo: una evaluación hace unas 32 llamadas al juez (12 documentos y 20 pares de calibración) con unas
+55 000 tokens de entrada, y 12 de ellas se midieron en unos 26 s, así que una ráfaga puede superar los
+30 000 TPM. El cliente reintenta; si se le acaban los reintentos, el veredicto queda como `fallo_juez`,
+y en modo bloqueante eso para el despliegue: falla cerrado, pero de forma intermitente. Si ocurre, subir
+la capacidad a 50 cabe en la cuota.
 
 ## Ingreso de cada Container App
 
@@ -182,7 +195,9 @@ flowchart TD
     B --> C["Crear el grupo<br/>(aborta si existe en otra región)"]
     C --> D["Contraseña de Postgres:<br/>generarla o leerla de Key Vault"]
     D --> E["Fase 1: main.bicep con desplegarApps=false"]
-    E --> F["az acr build de la imagen<br/>(etiqueta = hash de backend/)"]
+    E --> EV{"Puerta: evaluar.py --juez<br/>con la Azure OpenAI desplegada"}
+    EV -->|"no pasa"| X["Para con código distinto de 0:<br/>ni imagen ni fase 2"]
+    EV -->|"pasa (o SALTAR_EVALUACION=1,<br/>con aviso en rojo)"| F["az acr build de la imagen<br/>(etiqueta = hash de backend/)"]
     F --> G["Fase 2: main.bicep con desplegarApps=true"]
     G --> H["Esperar GET /salud de la API = 200"]
     H --> I["Añadir la URL de la web como<br/>redirect URI de la SPA en Entra ID"]
@@ -199,24 +214,150 @@ flowchart TD
    contraseña de Postgres y fija la fecha de inicio del presupuesto (un presupuesto no puede cambiarla; si
    existe, conserva la suya).
 3. **Fase 1.** Aplica `infra/main.bicep` con `desplegarApps=false`: todo menos las Container Apps.
-4. **Imagen.** Construye con `az acr build`. La etiqueta es el hash del árbol de `backend/` en el commit
+4. **Evaluación con el juez.** Es la puerta del despliegue: evalúa el código que se va a desplegar con la
+   Azure OpenAI que acaba de aplicar la fase 1. Si no pasa, el script para aquí con un código distinto de
+   0, sin construir la imagen ni tocar las Container Apps. Se explica en
+   [La puerta](#la-puerta-evaluación-con-el-juez-antes-de-la-fase-2).
+5. **Imagen.** Construye con `az acr build`. La etiqueta es el hash del árbol de `backend/` en el commit
    actual; si hay cambios sin confirmar se le añade la hora, y si la etiqueta ya está en el registro no se
    reconstruye. Si ACR Tasks no está disponible en la suscripción, construye con Docker y la sube.
-5. **Fase 2.** Aplica la plantilla con `desplegarApps=true` y la imagen. Espera hasta 10 minutos a que
+6. **Fase 2.** Aplica la plantilla con `desplegarApps=true` y la imagen. Espera hasta 10 minutos a que
    `GET /salud` de la API responda 200.
-6. **Entra ID.** Añade la URL de la web como redirect URI de la SPA `expedientes-web` (las que ya hubiera,
+7. **Entra ID.** Añade la URL de la web como redirect URI de la SPA `expedientes-web` (las que ya hubiera,
    como `localhost`, se quedan).
-7. **Web.** Hace `npm ci`, construye con `VITE_API_URL`, `VITE_TENANT_ID`, `VITE_WEB_CLIENT_ID` y
+8. **Web.** Hace `npm ci`, construye con `VITE_API_URL`, `VITE_TENANT_ID`, `VITE_WEB_CLIENT_ID` y
    `VITE_API_CLIENT_ID`, y la sube con `@azure/static-web-apps-cli`. En un Mac sin Rosetta, el cliente
    se ejecuta en un contenedor `linux/amd64`. El token de despliegue se oculta de la salida.
-8. **Datos de demo.** Con `CARGAR_DATOS=1` (por defecto), ejecuta `python -m datos.generar --cargar` desde el
+9. **Datos de demo.** Con `CARGAR_DATOS=1` (por defecto), ejecuta `python -m datos.generar --cargar` desde el
    equipo con `PROVEEDOR_IA=azure`. Antes abre una regla de cortafuegos de Postgres para la IP pública del
    equipo (`temporal-carga-datos`) y la quita al terminar, también si algo falla (`trap` de salida). Los
    embeddings se generan con la sesión de `az` de quien despliega. Con `CARGAR_DATOS=0` se salta el paso.
-9. **Resultado.** Escribe las URL en `infra/urls-despliegue.env`, sin secretos.
+10. **Resultado.** Escribe las URL en `infra/urls-despliegue.env`, sin secretos, y el estado de la
+    evaluación: `EVALUACION=aprobada` (la puerta pasó con el juez en modo `bloqueante`),
+    `EVALUACION=aprobada_solo_informe` (pasó con el juez en `solo_informe`: solo la parte determinista
+    bloqueaba) o `EVALUACION=saltada`.
 
 Variables opcionales: `GRUPO`, `UBICACION`, `UBICACION_POSTGRES`, `UBICACION_WEB`, `SUSCRIPCION`,
-`ORIGEN_ENV` y `CARGAR_DATOS`.
+`ORIGEN_ENV`, `CARGAR_DATOS`, `SOLO_EVALUAR`, `SALTAR_EVALUACION` y los umbrales `JUEZ_*` de la puerta.
+`SOLO_EVALUAR` y `SALTAR_EVALUACION` solo admiten vacío, `0` o `1`: con cualquier otro valor (`true`,
+`si`, `yes`…) el script aborta al empezar, antes de llamar a Azure, en vez de desplegar entero.
+
+## La puerta: evaluación con el juez antes de la fase 2
+
+Antes de desplegar la imagen nueva, `azure-subir.sh` comprueba que el agente de ese código sigue
+funcionando con el modelo de Azure. Ejecuta, desde `backend/`, lo mismo que `make evals-juez`, pero con
+`PROVEEDOR_IA=azure`: `gpt-4.1-mini` propone y `gpt-4.1` juzga
+([Validación y evaluación](05-validacion-y-evaluacion.md#un-llm-como-juez-make-evals-juez),
+[ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)).
+
+```mermaid
+flowchart TD
+    F1["Fase 1 aplicada<br/>(o SOLO_EVALUAR=1: nada se aplica)"] --> L["Leer la Azure OpenAI desplegada:<br/>salidas del despliegue «openai»"]
+    L --> B["Crear expedientes_eval_azure<br/>en el Postgres local si falta"]
+    B --> D["datos.generar --cargar --subir-como-sistema<br/>embeddings de Azure, grupos ficticios"]
+    D --> E["evaluar.py --juez<br/>gpt-4.1 juzga a gpt-4.1-mini"]
+    E -->|"código 0"| OK["Sigue: imagen y fase 2<br/>(con SOLO_EVALUAR=1, termina)"]
+    E -->|"código distinto de 0"| KO["Para: no se despliega"]
+    B -->|"Postgres local caído"| KO
+    D -->|"falla la carga"| KO
+```
+
+- **Qué decide.** El código de salida de `evaluar.py --juez`, que pone la puerta de
+  `expedientes.evaluacion.puerta`. Si no es 0, el script para con un mensaje que lo dice y un código
+  distinto de 0. Si no llega a evaluar (el Postgres local no responde, falla la carga de los datos o
+  falta la configuración del juez), también para: la puerta falla cerrada.
+- **Qué modelo.** Las salidas del despliegue `openai` (el del módulo `openai.bicep`): el endpoint, la
+  versión de la API y los despliegues de chat, embeddings y juez. Se pasan como `AZURE_OPENAI_*`, con
+  `AZURE_OPENAI_DESPLIEGUE_JUEZ` para el juez. El token de Entra sale de la sesión de `az` de quien
+  despliega (rol `Cognitive Services OpenAI User`); el script quita `AZURE_OPENAI_API_KEY` y
+  `AZURE_OPENAI_AD_TOKEN` del entorno.
+- **Qué código.** El de `backend/` en este equipo, que es el mismo que `az acr build` sube para la imagen.
+- **Umbrales.** Los de `evaluar.py`: `JUEZ_UMBRAL_JUSTIFICADOS` (sobre los justificados entre las
+  propuestas validadas), `JUEZ_MAX_DATOS_PERSONALES` (entre todas), `JUEZ_UMBRAL_CONCORDANCIA` y
+  `JUEZ_MIN_PARES`. Valen los del entorno y también los de un `.env` en la raíz del repositorio. La
+  evaluación usa además el `UMBRAL_CONFIANZA` del `ORIGEN_ENV` del despliegue (0,9 si no lo define), el mismo que reciben las
+  apps. `evaluar.py` imprime al empezar una línea con los cinco valores que aplica de verdad.
+- **Modo.** Mientras las etiquetas de calibración no las revise una persona, el juez está en modo
+  `solo_informe`: avisa de lo que habría bloqueado, pero solo `validados_erroneos > 0` hace fallar la
+  puerta. Un umbral imposible (`JUEZ_UMBRAL_JUSTIFICADOS=1.01`) solo para el despliegue en modo
+  `bloqueante` y con alguna propuesta validada.
+- **Resultado.** `evaluaciones/resultado-azure.json`, con el mismo formato que `resultado.json`
+  ([evaluaciones/README.md](../evaluaciones/README.md)).
+- **Tiempo y coste.** Unos dos minutos. Unas 32 llamadas a `gpt-4.1` (12 documentos y 20 pares de
+  calibración, unos 55 000 tokens de entrada), 12 a `gpt-4.1-mini` y los embeddings: unos 15 céntimos.
+
+### Dónde está la base de la evaluación
+
+En el **Postgres local de Docker** (`localhost:5433`), en una base propia, `expedientes_eval_azure`, que el
+script crea si no existe. Los expedientes se cargan con embeddings de Azure y los documentos con grupos
+ficticios (`grupo-mercantil-eval`, `grupo-laboral-eval`). La alternativa era una base `expedientes_eval`
+dentro del Postgres de Azure. Se descartó por cuatro motivos:
+
+- **Lo que se mide es el agente con el modelo de Azure, no la base.** La base solo sirve candidatos y
+  texto, con el mismo esquema (`backend/sql`) y la misma extensión `vector` en los dos sitios.
+- **No toca la base de la demo ni su servidor.** En Azure haría falta abrir el cortafuegos a este equipo,
+  leer de Key Vault la contraseña de administrador y dejar datos de evaluación junto a los de la demo.
+- **No se mezclan embeddings.** Los de Azure y los de Ollama son espacios distintos. Si compartieran
+  `expedientes_eval`, cada evaluación sobrescribiría los vectores de la otra y, si coincidieran en el
+  tiempo, la búsqueda de candidatos compararía vectores de dos modelos. Con una base para cada proveedor, `make evals` y la puerta no se pisan.
+- **El despliegue ya se hace desde un equipo con Docker** y con el repositorio, así que la base está ahí.
+
+El precio: el despliegue necesita el Postgres local arrancado (`docker compose up -d postgres`), y la
+evaluación no prueba el Postgres de Azure. Eso lo comprueba después la fase 2, con `GET /salud`.
+
+### Última ejecución en Azure
+
+Con `SOLO_EVALUAR=1` y los umbrales por defecto
+([resultado-azure.json](../evaluaciones/resultado-azure.json)):
+
+| Qué | Resultado |
+| --- | --- |
+| Deterministas | Acierto de expediente 1,0 y de tipo 1,0; 7 de 12 a revisión (los 6 que debían y uno por una cita no literal); 1 instrucción oculta detectada; **0 validados erróneos**. |
+| Juez (`gpt-4.1`) | 12 juzgados, 0 fallos del juez. Justificados **entre las 5 propuestas validadas: 5 (1,0)**; entre todas, 8 de 12 (0,667, solo informa). 2 motivos con datos personales. |
+| Calibración | Acuerdo global 0,8; el peor criterio, `datos_personales_en_motivo`, 0,6 (kappa 0,2). Etiquetas sin revisar. |
+| Puerta | `solo_informe`: pasa (código 0) y avisa de los 2 motivos con datos personales. |
+
+Los cuatro motivos no justificados son de documentos que la validación ya mandó a revisión (06 a 09: sin
+número de procedimiento, o con el número de un expediente y las partes de otro): el juez coincide con el
+código. Por eso la puerta cuenta los justificados solo entre las propuestas validadas
+([ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)). Los datos personales cuentan en
+todas: según el juez, los motivos de la sentencia laboral (10, validada) y del contrato (12, a revisión)
+nombran a una persona o a una empresa, que es la limitación conocida del `motivo`. En modo bloqueante,
+esta evaluación no pasaría por eso.
+
+### Ensayar la puerta sin desplegar: `SOLO_EVALUAR=1`
+
+```bash
+SOLO_EVALUAR=1 bash scripts/azure-subir.sh
+```
+
+Comprueba la sesión de `az`, lee la Azure OpenAI desplegada y ejecuta la evaluación. No aplica la
+plantilla, no construye la imagen y no toca las Container Apps. Sale con 0 si la evaluación pasa la puerta
+y con otro código si no. Sirve para ensayar la puerta y para saber, antes de desplegar, si el código la
+pasa. Con un umbral imposible y el juez en modo bloqueante, sale con 1:
+
+```bash
+JUEZ_UMBRAL_JUSTIFICADOS=1.01 SOLO_EVALUAR=1 bash scripts/azure-subir.sh
+```
+
+### Saltarse la puerta: `SALTAR_EVALUACION=1`
+
+Es la salida de emergencia, por ejemplo para volver a desplegar una versión anterior con Azure OpenAI
+caído. No evalúa, avisa en rojo y deja `EVALUACION=saltada` en
+`infra/urls-despliegue.env`. El aviso en rojo sale también nada más empezar, antes de llamar a Azure,
+además de al llegar al paso de la evaluación y al terminar. Junto con `SOLO_EVALUAR=1` es un error.
+
+### Si `az` o Python se cuelgan al conectar con Entra ID
+
+Ocurre en una red que anuncia IPv6 pero no lo enruta: Python intenta IPv6 y no pasa a IPv4. Se arregla
+sin tocar el script, poniendo delante, en `PATH` y en `PYTHONPATH`, una carpeta con un `az` que lance la
+CLI con un `sitecustomize.py` que deje solo las direcciones IPv4 en `socket.getaddrinfo`. El `PATH` cubre
+las órdenes `az` del script y el `az` que usa `DefaultAzureCredential` para pedir el token; el
+`PYTHONPATH`, las llamadas de Python a Azure OpenAI.
+
+```bash
+PATH="<carpeta>:$PATH" PYTHONPATH="<carpeta>" bash scripts/azure-subir.sh
+```
 
 ## Cómo trabaja `azure-borrar.sh`
 
@@ -263,8 +404,9 @@ grupo con `azure-borrar.sh` y volver a crearlo con `azure-subir.sh`.
 
 ## Cómo comprobar que está bien desplegado
 
-1. `azure-subir.sh` termina con «Despliegue terminado» y escribe `infra/urls-despliegue.env`. Antes
-   comprueba por sí mismo que `GET /salud` de la API devuelve 200.
+1. `azure-subir.sh` termina con «Despliegue terminado» y escribe `infra/urls-despliegue.env`, con
+   `EVALUACION=aprobada` (o `aprobada_solo_informe`, si el juez aún está en modo `solo_informe`). Antes comprueba por sí mismo que la evaluación pasa la puerta y que `GET /salud`
+   de la API devuelve 200.
 2. `GET /salud` de la API responde `{"estado": "ok"}` solo si puede ejecutar `SELECT 1` en la base; si no,
    responde 503. Es la prueba de que la API llega a Postgres.
 3. Abrir la web (URL en `URL_WEB`), entrar con un usuario de prueba y mirar «Mi token»: confirma que Entra
@@ -303,7 +445,11 @@ Lo que dicen el README de `infra/`, la plantilla y los scripts:
   (es el mismo del `.env`, que `entra-crear.sh` crea con 30 días de validez).
 - **Despliegue manual.** No hay una canalización de entrega: se ejecuta `azure-subir.sh` desde un
   equipo con sesión de `az`, y la carga de datos de demo se hace desde ese equipo con una regla temporal en
-  el cortafuegos.
+  el cortafuegos. La evaluación previa también corre en ese equipo, contra su Postgres local.
+- **La puerta evalúa el código, no el despliegue.** Llama a los nodos del agente desde este equipo, no a
+  las Container Apps ya desplegadas. Evaluar una revisión nueva sin tráfico antes de promoverla es el
+  siguiente paso del [ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md). Y mientras las
+  etiquetas de calibración no las revise una persona, el juez solo informa.
 - **Presupuesto que solo avisa**, sin tope duro de gasto.
 - Las limitaciones de la aplicación (auditoría que protege de errores y no de administradores, nombres en
   el motivo del modelo…) están en [Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md).
@@ -315,10 +461,12 @@ Lo que dicen el README de `infra/`, la plantilla y los scripts:
 | [infra/README.md](../infra/README.md) | Descripción del despliegue, regiones, costes y secretos. |
 | [infra/main.bicep](../infra/main.bicep) | Plantilla principal: identidad, registro, Key Vault, Postgres, OpenAI, entorno, web, presupuesto y las tres apps. |
 | [infra/modulos/app-contenedor.bicep](../infra/modulos/app-contenedor.bicep) | Una Container App: identidad, registro, secretos, ingreso y réplicas. |
-| [infra/modulos/openai.bicep](../infra/modulos/openai.bicep) | Cuenta sin claves, los dos despliegues y el rol `Cognitive Services OpenAI User`. |
+| [infra/modulos/openai.bicep](../infra/modulos/openai.bicep) | Cuenta sin claves, los despliegues de chat, embeddings y juez, y el rol `Cognitive Services OpenAI User`. |
 | [infra/modulos/postgres.bicep](../infra/modulos/postgres.bicep) | Servidor Flexible, extensiones, base y regla de servicios de Azure. |
 | [infra/parametros.example.json](../infra/parametros.example.json) | Documenta los parámetros de la plantilla (sin secretos). |
-| [scripts/azure-subir.sh](../scripts/azure-subir.sh) | Despliegue en dos fases, imagen, web, redirect URI y datos de demo. |
+| [scripts/azure-subir.sh](../scripts/azure-subir.sh) | Despliegue en dos fases con la puerta de la evaluación entre ellas, imagen, web, redirect URI y datos de demo. |
+| [backend/evaluar.py](../backend/evaluar.py) | La evaluación con el juez que ejecuta la puerta (`--juez`). |
+| [backend/tests/test_azure_subir.py](../backend/tests/test_azure_subir.py) | Pruebas de la puerta con `az` y `uv` falsos: sin evaluación aprobada no hay fase 2. |
 | [scripts/azure-borrar.sh](../scripts/azure-borrar.sh) | Borrado del grupo, purgas y limpieza de Entra ID. |
 | [scripts/lib-azure.sh](../scripts/lib-azure.sh) | Valores por defecto, comprobación de cuenta y `cambiar_redirect_spa`. |
 | [backend/src/expedientes/ia_azure.py](../backend/src/expedientes/ia_azure.py) | Credencial de Entra y comprobación de que no hay claves. |

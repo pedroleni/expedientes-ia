@@ -18,6 +18,9 @@ MARCA_PARTE = "[PARTE]"
 FORMA_JURIDICA = re.compile(r"[\s,]+(?:S\.?\s?L\.?\s?U?\.?|S\.?\s?A\.?|S\.?\s?Coop\.?)\s*$", re.IGNORECASE)
 # Un nombre más corto que esto (por ejemplo «Sur») daría demasiados falsos positivos.
 LONGITUD_MINIMA = 4
+# El modelo a veces devuelve un carácter de control suelto en lugar de una vocal con tilde
+# («n\x18amero» por «número»): ensucia el fichero y los diffs. Se quitan, salvo tabulador y salto de línea.
+CARACTERES_DE_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def nombres_de_partes(ruta: Path) -> list[str]:
@@ -37,7 +40,8 @@ def nombres_de_partes(ruta: Path) -> list[str]:
 
 
 def ocultar_datos(texto: str, nombres: list[str]) -> str:
-    """Enmascara los NIF y sustituye los nombres de partes conocidos por `[PARTE]`."""
+    """Quita los caracteres de control, enmascara los NIF y sustituye los nombres de partes por `[PARTE]`."""
+    texto = CARACTERES_DE_CONTROL.sub("", texto)
     for nombre in nombres:
         # Solo palabras enteras: «Vela» es una parte, pero «vela» dentro de «revelado» no.
         patron = rf"(?<!\w){re.escape(nombre)}(?!\w)"
