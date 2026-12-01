@@ -11,8 +11,10 @@ tests:
 	cd backend && uv run pytest -q
 	cd frontend && npm test -- --run
 
+# Carga los expedientes de demo desde el host en el Postgres de Docker, con Ollama del host.
 datos:
-	cd backend && uv run python -m datos.generar --cargar
+	cd backend && DATABASE_URL=postgresql://expedientes:expedientes@localhost:5433/expedientes \
+		OLLAMA_URL=http://localhost:11434 uv run python -m datos.generar --cargar
 
 evals:
 	cd backend && uv run python evaluar.py
