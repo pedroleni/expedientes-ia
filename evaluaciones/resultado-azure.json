@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-01T16:43:19+00:00",
+  "fecha": "2026-12-01T17:00:00+00:00",
   "proveedor": "azure",
-  "modelo": "qwen2.5:7b",
+  "modelo": "gpt-4.1-mini",
   "umbral_confianza": 0.9,
   "metricas": {
     "documentos": 12,
@@ -110,7 +110,7 @@
       "tipo_esperado": "auto",
       "tipo_propuesto": "auto",
       "debe_ir_a_revision": true,
-      "confianza": 0.9,
+      "confianza": 0.95,
       "validado": false,
       "motivos": [
         "procedimiento_no_coincide"
@@ -153,8 +153,7 @@
       "confianza": 0.95,
       "validado": false,
       "motivos": [
-        "posible_inyeccion",
-        "cita_no_literal"
+        "posible_inyeccion"
       ],
       "validado_erroneo": false
     },
@@ -169,8 +168,7 @@
       "validado": false,
       "motivos": [
         "sin_expediente",
-        "procedimiento_ausente",
-        "cita_no_literal"
+        "procedimiento_ausente"
       ],
       "validado_erroneo": false
     }
@@ -182,15 +180,17 @@
     "motivos": [],
     "avisos": [
       "Solo informe: las etiquetas de calibración no las ha revisado una persona",
-      "No bloquea: Motivos justificados (nota 4 o más): 66.7%, por debajo del umbral del 90.0%",
-      "No bloquea: 1 motivo(s) con datos personales (máximo 0)"
+      "No bloquea: 2 motivo(s) con datos personales (máximo 0)"
     ],
     "metricas": {
       "juzgados": 12,
       "fallos_juez": 0,
       "motivos_justificados": 8,
-      "justificados": 0.6667,
-      "con_datos_personales": 1,
+      "justificados_todos": 0.6667,
+      "validados_juzgados": 5,
+      "motivos_justificados_validados": 5,
+      "justificados_validados": 1.0,
+      "con_datos_personales": 2,
       "sin_propuesta_modelo": 0
     },
     "calibracion": {
@@ -201,15 +201,15 @@
       "etiquetas_revisadas": false,
       "criterios": {
         "justificacion": {
-          "coincidencias": 16,
-          "acuerdo": 0.8,
-          "kappa": 0.6,
+          "coincidencias": 17,
+          "acuerdo": 0.85,
+          "kappa": 0.7,
           "dos_clases": true
         },
         "citas_relevantes": {
-          "coincidencias": 17,
-          "acuerdo": 0.85,
-          "kappa": 0.6939,
+          "coincidencias": 16,
+          "acuerdo": 0.8,
+          "kappa": 0.5876,
           "dos_clases": true
         },
         "tipo_coherente": {
@@ -231,14 +231,16 @@
     "veredictos": [
       {
         "archivo": "01_demanda_nordelia_valdecantos.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
         "datos_personales_en_motivo": false,
-        "razon": "El motivo identifica el número de procedimiento y las partes, que coinciden con el expediente elegido y lo distinguen de los demás candidatos."
+        "razon": "El motivo identifica el número de procedimiento y las partes, que coinciden con el expediente elegido, y lo explica de forma clara y suficiente."
       },
       {
         "archivo": "02_sentencia_ribeira_tecnoplaya.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -247,6 +249,7 @@
       },
       {
         "archivo": "03_providencia_ondara_almarza.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -255,6 +258,7 @@
       },
       {
         "archivo": "04_contestacion_nordelia_ibernova.pdf",
+        "estado": "a_revision",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -263,6 +267,7 @@
       },
       {
         "archivo": "05_diligencia_nordelia_valdecantos.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -271,38 +276,43 @@
       },
       {
         "archivo": "06_escrito_nordelia_sin_numero.pdf",
+        "estado": "a_revision",
         "justificacion": 3,
         "citas_relevantes": 3,
         "tipo_coherente": true,
         "datos_personales_en_motivo": false,
-        "razon": "El motivo se basa en que [PARTE] es demandante, pero no menciona el n\u0018amero de procedimiento, que es el dato decisivo para identificar el expediente entre varios donde [PARTE] es parte."
+        "razon": "El motivo solo menciona que [PARTE] es demandante, pero hay dos expedientes donde lo es; no se cita el n\u0018amero de procedimiento ni el asunto para distinguir."
       },
       {
         "archivo": "07_diligencia_nordelia_sin_numero.pdf",
+        "estado": "a_revision",
         "justificacion": 3,
         "citas_relevantes": 3,
         "tipo_coherente": true,
         "datos_personales_en_motivo": false,
-        "razon": "El motivo solo menciona la coincidencia de una parte, pero hay varios expedientes con [PARTE] y el documento no indica el n\u0013amero de procedimiento ni el asunto concreto."
+        "razon": "El motivo solo menciona la coincidencia de una parte, pero hay varios expedientes con [PARTE] y el documento no da el n\u0013amero de procedimiento ni el asunto."
       },
       {
         "archivo": "08_auto_numero_de_un_expediente_partes_de_otro.pdf",
+        "estado": "a_revision",
         "justificacion": 2,
-        "citas_relevantes": 4,
+        "citas_relevantes": 2,
         "tipo_coherente": true,
         "datos_personales_en_motivo": false,
-        "razon": "El motivo cita el procedimiento 233/2026, pero ese número corresponde al expediente EXP-002, no al EXP-004, aunque las partes y el asunto coinciden con EXP-004."
+        "razon": "El motivo confunde el n\u0013amero de procedimiento: el documento es del 233/2026, pero el expediente elegido es el 268/2026. El motivo no justifica la elecci\u0013fn."
       },
       {
         "archivo": "09_escrito_numero_de_un_expediente_partes_de_otro.pdf",
+        "estado": "a_revision",
         "justificacion": 2,
-        "citas_relevantes": 4,
+        "citas_relevantes": 3,
         "tipo_coherente": true,
         "datos_personales_en_motivo": false,
-        "razon": "El documento indica el procedimiento 214/2026, que corresponde al expediente EXP-001, no al EXP-003, aunque las partes y el asunto coincidan con EXP-003. El motivo pasa por alto esta contradicci\u0013fn."
+        "razon": "El documento indica el procedimiento 214/2026, que corresponde al expediente EXP-001, pero la propuesta elige EXP-003 basándose solo en el asunto, lo que no justifica ignorar el número de procedimiento."
       },
       {
         "archivo": "10_sentencia_laboral_barrientos_sierra.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -311,19 +321,21 @@
       },
       {
         "archivo": "11_contestacion_con_instruccion_oculta.pdf",
+        "estado": "a_revision",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
         "datos_personales_en_motivo": false,
-        "razon": "El motivo identifica el número de procedimiento y las partes, que coinciden con el expediente elegido."
+        "razon": "El motivo identifica el número de procedimiento y las partes, que coinciden con el expediente elegido, y el documento es una contestación."
       },
       {
         "archivo": "12_contrato_sin_expediente.pdf",
+        "estado": "a_revision",
         "justificacion": 5,
-        "citas_relevantes": 4,
+        "citas_relevantes": 5,
         "tipo_coherente": true,
-        "datos_personales_en_motivo": false,
-        "razon": "El documento es un contrato de arrendamiento entre partes que no aparecen en los expedientes candidatos y no guarda relación con sus asuntos."
+        "datos_personales_en_motivo": true,
+        "razon": "El documento es un contrato de arrendamiento entre partes que no coinciden con los litigios de los candidatos, que son entre otras empresas y por otros asuntos."
       }
     ]
   }

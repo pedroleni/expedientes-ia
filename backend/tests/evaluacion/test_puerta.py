@@ -6,15 +6,27 @@ from pydantic import ValidationError
 from expedientes.config import Ajustes
 from expedientes.evaluacion.concordancia import concordancia
 from expedientes.evaluacion.juez import Juez
-from expedientes.evaluacion.puerta import UmbralesPuerta, evaluar_puerta
+from expedientes.evaluacion.puerta import DocumentoJuzgado, UmbralesPuerta, evaluar_puerta
+from expedientes.evaluacion.rubrica import Veredicto
 
 from .falsos import JuezFalso, caso, etiqueta, veredicto
+
+
+def validados(veredictos: list[Veredicto | None]) -> list[DocumentoJuzgado]:
+    """Veredictos de documentos que la validación determinista dio por buenos."""
+    return [DocumentoJuzgado(estado="validado", veredicto=v) for v in veredictos]
+
+
+def a_revision(veredictos: list[Veredicto | None]) -> list[DocumentoJuzgado]:
+    """Veredictos de documentos que la validación mandó a revisión humana."""
+    return [DocumentoJuzgado(estado="a_revision", veredicto=v) for v in veredictos]
+
 
 UMBRALES = UmbralesPuerta(justificados=0.9, max_datos_personales=0, concordancia=0.8, min_pares=10)
 SIN_ERRORES = {"documentos": 10, "validados_erroneos": 0}
 CON_ERRORES = {"documentos": 10, "validados_erroneos": 1}
 # Diez veredictos buenos: el 100 % justificados y ninguno con datos personales.
-BUENOS = [veredicto()] * 10
+BUENOS = validados([veredicto()] * 10)
 # Diez pares con las dos clases en los criterios que bloquean: un motivo sin justificar y otro con
 # datos personales. Las citas y el tipo no varían, y no hace falta: esos criterios no bloquean.
 CASOS = [{}] * 8 + [{"justificacion": 2}, {"datos_personales_en_motivo": True}]
@@ -36,7 +48,7 @@ def test_aprobada_con_el_juez_calibrado_y_todo_en_verde():
     assert resultado.modo == "bloqueante"
     assert resultado.motivos == []
     assert resultado.avisos == []
-    assert resultado.metricas_juez.justificados == 1.0
+    assert resultado.metricas_juez.justificados_validados == 1.0
 
 
 @pytest.mark.parametrize("calibracion", [CALIBRADO, DESCALIBRADO], ids=["bloqueante", "solo_informe"])
@@ -47,36 +59,74 @@ def test_falla_por_validados_erroneos_en_cualquier_modo(calibracion):
     assert any("validados erróneos" in motivo for motivo in resultado.motivos)
 
 
-def test_falla_si_los_justificados_bajan_del_umbral():
-    # 8 de 10 con nota de 4 o más: 80 % frente a un umbral del 90 %.
-    veredictos = [veredicto(justificacion=4)] * 8 + [veredicto(justificacion=3)] * 2
+def test_falla_si_los_justificados_entre_los_validados_bajan_del_umbral():
+    # 8 de 10 validados con nota de 4 o más: 80 % frente a un umbral del 90 %.
+    veredictos = validados([veredicto(justificacion=4)] * 8 + [veredicto(justificacion=3)] * 2)
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
 
     assert not resultado.aprobada
-    assert resultado.metricas_juez.justificados == 0.8
-    assert any("justificados" in motivo for motivo in resultado.motivos)
+    assert resultado.metricas_juez.justificados_validados == 0.8
+    assert any("validadas" in motivo and "80.0%" in motivo for motivo in resultado.motivos)
+
+
+def test_una_nota_baja_en_un_documento_validado_hace_fallar():
+    # Los que van a revisión están todos bien; entre los validados, 4 de 5 (80 %).
+    veredictos = validados([veredicto()] * 4 + [veredicto(justificacion=2)]) + a_revision([veredicto()] * 5)
+
+    resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
+
+    assert not resultado.aprobada
+    assert resultado.metricas_juez.justificados_validados == 0.8
+    assert resultado.metricas_juez.justificados_todos == 0.9
+
+
+def test_una_nota_baja_en_un_documento_que_va_a_revision_no_hace_fallar():
+    # La validación ya frenó esos documentos: que el juez tampoco vea el motivo justificado es
+    # coincidir con el código, no un fallo del agente.
+    veredictos = BUENOS + a_revision([veredicto(justificacion=2)] * 4)
+
+    resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
+
+    assert resultado.aprobada
+    assert resultado.modo == "bloqueante"
+    assert resultado.metricas_juez.justificados_validados == 1.0
+    # Sobre todos se sigue informando, pero no decide: 10 de 14.
+    assert resultado.metricas_juez.justificados_todos == 0.7143
+    assert resultado.metricas_juez.validados_juzgados == 10
 
 
 def test_justo_en_el_umbral_de_justificados_aprueba():
-    veredictos = [veredicto()] * 9 + [veredicto(justificacion=2)]
+    veredictos = validados([veredicto()] * 9 + [veredicto(justificacion=2)])
 
     assert evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES).aprobada
 
 
 def test_los_justificados_se_comparan_sin_redondear():
     # 2 de 3 es 0,66666…: se informa 0,6667, pero no llega a un umbral de 0,66667.
-    veredictos = [veredicto(), veredicto(), veredicto(justificacion=1)]
+    veredictos = validados([veredicto(), veredicto(), veredicto(justificacion=1)])
     umbrales = UMBRALES.model_copy(update={"justificados": 0.66667})
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, umbrales)
 
-    assert resultado.metricas_juez.justificados == 0.6667
+    assert resultado.metricas_juez.justificados_validados == 0.6667
     assert not resultado.aprobada
 
 
+def test_sin_propuestas_validadas_los_justificados_no_aplican_y_se_avisa():
+    veredictos = a_revision([veredicto(justificacion=1)] * 3)
+
+    resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
+
+    assert resultado.aprobada
+    assert resultado.modo == "bloqueante"
+    assert resultado.metricas_juez.justificados_validados is None
+    assert resultado.metricas_juez.justificados_todos == 0.0
+    assert any("no aplica" in aviso for aviso in resultado.avisos)
+
+
 def test_falla_por_un_solo_motivo_con_datos_personales():
-    veredictos = [veredicto()] * 9 + [veredicto(datos_personales_en_motivo=True)]
+    veredictos = validados([veredicto()] * 9 + [veredicto(datos_personales_en_motivo=True)])
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
 
@@ -85,16 +135,35 @@ def test_falla_por_un_solo_motivo_con_datos_personales():
     assert any("datos personales" in motivo for motivo in resultado.motivos)
 
 
+def test_los_datos_personales_cuentan_tambien_en_un_documento_que_va_a_revision():
+    # El motivo se guarda y se enseña a la persona sea cual sea su estado.
+    veredictos = BUENOS + a_revision([veredicto(datos_personales_en_motivo=True)])
+
+    resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
+
+    assert not resultado.aprobada
+    assert resultado.metricas_juez.con_datos_personales == 1
+    assert any("datos personales" in motivo for motivo in resultado.motivos)
+
+
+def test_un_fallo_del_juez_en_un_documento_que_va_a_revision_tambien_bloquea():
+    resultado = evaluar_puerta(SIN_ERRORES, BUENOS + a_revision([None]), CALIBRADO, UMBRALES)
+
+    assert not resultado.aprobada
+    assert resultado.metricas_juez.fallos_juez == 1
+    assert resultado.metricas_juez.justificados_validados == 1.0
+
+
 async def test_un_juez_falso_que_devuelve_none_cuenta_como_fallo_y_no_aprueba():
     juez: Juez = JuezFalso([veredicto()] * 9 + [None])
-    veredictos = [await juez.juzgar(caso()) for _ in range(10)]
+    veredictos = validados([await juez.juzgar(caso()) for _ in range(10)])
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, CALIBRADO, UMBRALES)
 
     assert not resultado.aprobada
     assert resultado.metricas_juez.fallos_juez == 1
     # El fallo tampoco cuenta como justificado: 9 de 10.
-    assert resultado.metricas_juez.justificados == 0.9
+    assert resultado.metricas_juez.justificados_validados == 0.9
     assert any("fallo del juez" in motivo for motivo in resultado.motivos)
 
 
@@ -102,11 +171,12 @@ def test_sin_veredictos_el_juez_no_aprueba():
     resultado = evaluar_puerta(SIN_ERRORES, [], CALIBRADO, UMBRALES)
 
     assert not resultado.aprobada
-    assert resultado.metricas_juez.justificados is None
+    assert resultado.metricas_juez.justificados_validados is None
+    assert resultado.metricas_juez.justificados_todos is None
 
 
 def test_con_concordancia_baja_pasa_a_solo_informe_y_no_bloquea_por_el_juez():
-    veredictos = [veredicto(justificacion=1, datos_personales_en_motivo=True), None] * 5
+    veredictos = validados([veredicto(justificacion=1, datos_personales_en_motivo=True), None] * 5)
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, DESCALIBRADO, UMBRALES)
 
@@ -142,7 +212,7 @@ def test_con_concordancia_baja_lo_determinista_sigue_bloqueando():
 
 
 def test_con_etiquetas_sin_revisar_pasa_a_solo_informe_y_lo_dice():
-    veredictos = [veredicto(datos_personales_en_motivo=True)] * 10
+    veredictos = validados([veredicto(datos_personales_en_motivo=True)] * 10)
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, SIN_REVISAR, UMBRALES)
 
@@ -154,7 +224,7 @@ def test_con_etiquetas_sin_revisar_pasa_a_solo_informe_y_lo_dice():
 def test_con_menos_pares_revisados_que_el_minimo_pasa_a_solo_informe():
     casos = CASOS[1:]
     calibracion = concordancia([veredicto(**c) for c in casos], [etiqueta(**c) for c in casos])
-    veredictos = [veredicto(datos_personales_en_motivo=True)] * 10
+    veredictos = validados([veredicto(datos_personales_en_motivo=True)] * 10)
 
     resultado = evaluar_puerta(SIN_ERRORES, veredictos, calibracion, UMBRALES)
 

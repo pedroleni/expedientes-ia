@@ -47,12 +47,23 @@ class Ajustes(BaseSettings):
     modelo_juez: str = "gemma3:12b"
     azure_openai_despliegue_juez: str = "gpt-4.1"
     # Puerta de la evaluación con el juez (la determinista, 0 validados erróneos, no se configura).
-    # Los justificados no tienen tope: con 1.01 la puerta falla siempre (prueba del despliegue).
+    # Los justificados (entre las propuestas validadas) no tienen tope: con 1.01 la puerta falla
+    # siempre que haya alguna validada y el juez bloquee (prueba del despliegue).
     juez_umbral_justificados: float = Field(default=0.9, ge=0)
     juez_max_datos_personales: int = Field(default=0, ge=0)
     juez_umbral_concordancia: float = Field(default=0.8, ge=0, le=1)
     # Pares de calibración revisados por una persona por debajo de los cuales el juez solo informa
     juez_min_pares: int = Field(default=10, ge=1)
+
+    @property
+    def modelo_evaluado(self) -> str:
+        """El modelo que propone: en Azure, el despliegue de chat; en local, el modelo de Ollama."""
+        return self.azure_openai_despliegue_chat if self.proveedor_ia == "azure" else self.modelo_llm
+
+    @property
+    def modelo_del_juez(self) -> str:
+        """El juez de la evaluación, del mismo proveedor que el modelo evaluado."""
+        return self.azure_openai_despliegue_juez if self.proveedor_ia == "azure" else self.modelo_juez
 
     @property
     def lista_cors(self) -> list[str]:

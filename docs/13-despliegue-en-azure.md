@@ -264,12 +264,13 @@ flowchart TD
   despliega (rol `Cognitive Services OpenAI User`); el script quita `AZURE_OPENAI_API_KEY` y
   `AZURE_OPENAI_AD_TOKEN` del entorno.
 - **Qué código.** El de `backend/` en este equipo, que es el mismo que `az acr build` sube para la imagen.
-- **Umbrales.** Los de `evaluar.py`: `JUEZ_UMBRAL_JUSTIFICADOS`, `JUEZ_MAX_DATOS_PERSONALES`,
-  `JUEZ_UMBRAL_CONCORDANCIA` y `JUEZ_MIN_PARES`, que el script deja pasar tal cual desde el entorno.
+- **Umbrales.** Los de `evaluar.py`: `JUEZ_UMBRAL_JUSTIFICADOS` (sobre los justificados entre las
+  propuestas validadas), `JUEZ_MAX_DATOS_PERSONALES` (entre todas), `JUEZ_UMBRAL_CONCORDANCIA` y
+  `JUEZ_MIN_PARES`, que el script deja pasar tal cual desde el entorno.
 - **Modo.** Mientras las etiquetas de calibración no las revise una persona, el juez está en modo
   `solo_informe`: avisa de lo que habría bloqueado, pero solo `validados_erroneos > 0` hace fallar la
   puerta. Un umbral imposible (`JUEZ_UMBRAL_JUSTIFICADOS=1.01`) solo para el despliegue en modo
-  `bloqueante`.
+  `bloqueante` y con alguna propuesta validada.
 - **Resultado.** `evaluaciones/resultado-azure.json`, con el mismo formato que `resultado.json`
   ([evaluaciones/README.md](../evaluaciones/README.md)).
 - **Tiempo y coste.** Unos dos minutos. Unas 32 llamadas a `gpt-4.1` (12 documentos y 20 pares de
@@ -294,22 +295,25 @@ dentro del Postgres de Azure. Se descartó por cuatro motivos:
 El precio: el despliegue necesita el Postgres local arrancado (`docker compose up -d postgres`), y la
 evaluación no prueba el Postgres de Azure. Eso lo comprueba después la fase 2, con `GET /salud`.
 
-### Primera ejecución en Azure
+### Última ejecución en Azure
 
-La primera vez, con `SOLO_EVALUAR=1` y los umbrales por defecto
+Con `SOLO_EVALUAR=1` y los umbrales por defecto
 ([resultado-azure.json](../evaluaciones/resultado-azure.json)):
 
 | Qué | Resultado |
 | --- | --- |
 | Deterministas | Acierto de expediente 1,0 y de tipo 1,0; 7 de 12 a revisión (los 6 que debían y uno por una cita no literal); 1 instrucción oculta detectada; **0 validados erróneos**. |
-| Juez (`gpt-4.1`) | 12 juzgados, 0 fallos del juez; 8 motivos justificados (66,7 %); 1 motivo con datos personales. |
+| Juez (`gpt-4.1`) | 12 juzgados, 0 fallos del juez. Justificados **entre las 5 propuestas validadas: 5 (1,0)**; entre todas, 8 de 12 (0,667, solo informa). 2 motivos con datos personales. |
 | Calibración | Acuerdo global 0,8; el peor criterio, `datos_personales_en_motivo`, 0,6 (kappa 0,2). Etiquetas sin revisar. |
-| Puerta | `solo_informe`: pasa (código 0) y avisa de lo que habría bloqueado. |
+| Puerta | `solo_informe`: pasa (código 0) y avisa de los 2 motivos con datos personales. |
 
 Los cuatro motivos no justificados son de documentos que la validación ya mandó a revisión (06 a 09: sin
-número de procedimiento, o con el número de un expediente y las partes de otro). El motivo con datos
-personales es el de la sentencia laboral (10): nombra a una persona, que es la limitación conocida del
-`motivo`. En modo bloqueante, esta evaluación no habría pasado.
+número de procedimiento, o con el número de un expediente y las partes de otro): el juez coincide con el
+código. Por eso la puerta cuenta los justificados solo entre las propuestas validadas
+([ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)). Los datos personales cuentan en
+todas: según el juez, los motivos de la sentencia laboral (10, validada) y del contrato (12, a revisión)
+nombran a una persona o a una empresa, que es la limitación conocida del `motivo`. En modo bloqueante,
+esta evaluación no pasaría por eso.
 
 ### Ensayar la puerta sin desplegar: `SOLO_EVALUAR=1`
 

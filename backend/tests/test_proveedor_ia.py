@@ -164,3 +164,21 @@ async def test_dos_embeddings_crean_una_sola_credencial(monkeypatch):
 
     ia_azure._proveedor_para.cache_clear()
     assert len(creadas) == 1
+
+
+@pytest.mark.parametrize(
+    ("proveedor", "evaluado", "juez"),
+    [("ollama", "qwen2.5:7b", "gemma3:12b"), ("azure", "gpt-4.1-mini", "gpt-4.1")],
+)
+def test_el_modelo_evaluado_y_el_del_juez_dependen_del_proveedor(proveedor, evaluado, juez):
+    ajustes = Ajustes(
+        _env_file=None,
+        proveedor_ia=proveedor,
+        modelo_llm="qwen2.5:7b",
+        modelo_juez="gemma3:12b",
+        azure_openai_despliegue_chat="gpt-4.1-mini",
+        azure_openai_despliegue_juez="gpt-4.1",
+    )
+
+    assert ajustes.modelo_evaluado == evaluado
+    assert ajustes.modelo_del_juez == juez

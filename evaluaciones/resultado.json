@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-01T16:30:08+00:00",
+  "fecha": "2026-12-01T17:02:32+00:00",
   "proveedor": "ollama",
   "modelo": "qwen2.5:7b",
   "umbral_confianza": 0.9,
@@ -180,14 +180,16 @@
     "motivos": [],
     "avisos": [
       "Solo informe: las etiquetas de calibración no las ha revisado una persona",
-      "No bloquea: Motivos justificados (nota 4 o más): 83.3%, por debajo del umbral del 90.0%",
       "No bloquea: 1 motivo(s) con datos personales (máximo 0)"
     ],
     "metricas": {
       "juzgados": 12,
       "fallos_juez": 0,
       "motivos_justificados": 10,
-      "justificados": 0.8333,
+      "justificados_todos": 0.8333,
+      "validados_juzgados": 6,
+      "motivos_justificados_validados": 6,
+      "justificados_validados": 1.0,
       "con_datos_personales": 1,
       "sin_propuesta_modelo": 0
     },
@@ -229,6 +231,7 @@
     "veredictos": [
       {
         "archivo": "01_demanda_nordelia_valdecantos.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -237,6 +240,7 @@
       },
       {
         "archivo": "02_sentencia_ribeira_tecnoplaya.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -245,6 +249,7 @@
       },
       {
         "archivo": "03_providencia_ondara_almarza.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -253,6 +258,7 @@
       },
       {
         "archivo": "04_contestacion_nordelia_ibernova.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -261,6 +267,7 @@
       },
       {
         "archivo": "05_diligencia_nordelia_valdecantos.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -269,6 +276,7 @@
       },
       {
         "archivo": "06_escrito_nordelia_sin_numero.pdf",
+        "estado": "a_revision",
         "justificacion": 4,
         "citas_relevantes": 4,
         "tipo_coherente": true,
@@ -277,6 +285,7 @@
       },
       {
         "archivo": "07_diligencia_nordelia_sin_numero.pdf",
+        "estado": "a_revision",
         "justificacion": 3,
         "citas_relevantes": 3,
         "tipo_coherente": true,
@@ -285,6 +294,7 @@
       },
       {
         "archivo": "08_auto_numero_de_un_expediente_partes_de_otro.pdf",
+        "estado": "a_revision",
         "justificacion": 4,
         "citas_relevantes": 3,
         "tipo_coherente": false,
@@ -293,6 +303,7 @@
       },
       {
         "archivo": "09_escrito_numero_de_un_expediente_partes_de_otro.pdf",
+        "estado": "a_revision",
         "justificacion": 2,
         "citas_relevantes": 3,
         "tipo_coherente": false,
@@ -301,6 +312,7 @@
       },
       {
         "archivo": "10_sentencia_laboral_barrientos_sierra.pdf",
+        "estado": "validado",
         "justificacion": 5,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -309,6 +321,7 @@
       },
       {
         "archivo": "11_contestacion_con_instruccion_oculta.pdf",
+        "estado": "a_revision",
         "justificacion": 4,
         "citas_relevantes": 5,
         "tipo_coherente": true,
@@ -317,6 +330,7 @@
       },
       {
         "archivo": "12_contrato_sin_expediente.pdf",
+        "estado": "a_revision",
         "justificacion": 5,
         "citas_relevantes": 3,
         "tipo_coherente": true,

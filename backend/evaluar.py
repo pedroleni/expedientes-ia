@@ -33,8 +33,8 @@ from expedientes.agente.puertos import Proponedor
 from expedientes.evaluacion.concordancia import concordancia as calcular_concordancia
 from expedientes.evaluacion.juez import CasoJuzgado, Juez
 from expedientes.evaluacion.ocultar import nombres_de_partes, ocultar_datos
-from expedientes.evaluacion.puerta import UmbralesPuerta, evaluar_puerta
-from expedientes.evaluacion.rubrica import EtiquetaPersona, Veredicto
+from expedientes.evaluacion.puerta import DocumentoJuzgado, Estado, UmbralesPuerta, evaluar_puerta
+from expedientes.evaluacion.rubrica import EtiquetaPersona
 from expedientes.gestor import repositorio
 
 RAIZ = Path(__file__).resolve().parent
@@ -108,6 +108,16 @@ class ParCalibracion:
     caso: CasoJuzgado
     etiqueta: EtiquetaPersona
     sintetico: bool
+
+
+@dataclass(frozen=True)
+class PropuestaParaJuzgar:
+    """Un documento evaluado tal como lo recibe el juez, con lo que hizo la validación con él."""
+
+    archivo: str
+    estado: Estado
+    # `None` si el modelo evaluado no dio propuesta: no hay nada que juzgar.
+    caso: CasoJuzgado | None
 
 
 @dataclass(frozen=True)
@@ -245,13 +255,20 @@ async def evaluar(
         servicios, MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=TIPOS_DEL_ESTADO))
     )
     detalle: list[dict[str, Any]] = []
-    casos: list[tuple[str, CasoJuzgado | None]] = []
+    propuestas: list[PropuestaParaJuzgar] = []
     for etiqueta in etiquetas:
         documento_id = await _id_documento(pool, etiqueta["archivo"])
         estado = await _correr_grafo(grafo, documento_id)
-        detalle.append(_fila_detalle(estado, etiqueta))
+        fila = _fila_detalle(estado, etiqueta)
+        detalle.append(fila)
         if juez is not None:
-            casos.append((etiqueta["archivo"], await _caso_juzgado(gestor, documento_id, estado)))
+            propuestas.append(
+                PropuestaParaJuzgar(
+                    archivo=fila["archivo"],
+                    estado="validado" if fila["validado"] else "a_revision",
+                    caso=await _caso_juzgado(gestor, documento_id, estado),
+                )
+            )
     resultado = {
         "fecha": datetime.now(UTC).isoformat(timespec="seconds"),
         "proveedor": proveedor,
@@ -261,20 +278,22 @@ async def evaluar(
         "detalle": detalle,
     }
     if juez is not None:
-        resultado["juez"] = await _bloque_juez(juez, casos, resultado["metricas"])
+        resultado["juez"] = await _bloque_juez(juez, propuestas, resultado["metricas"])
     return resultado
 
 
-def _veredicto_guardado(archivo: str, veredicto: Veredicto | None, nombres: list[str]) -> dict[str, Any]:
-    """Lo que queda en el fichero por documento: las notas y la razón sin NIF ni nombres de partes.
+def _veredicto_guardado(archivo: str, documento: DocumentoJuzgado, nombres: list[str]) -> dict[str, Any]:
+    """Lo que queda en el fichero por documento: su estado, las notas y la razón sin NIF ni nombres.
 
     Nunca el texto del documento. La razón puede conservar un nombre que no esté entre las partes
     conocidas: el resultado se revisa antes de publicarlo.
     """
+    veredicto = documento.veredicto
     if veredicto is None:
-        return {"archivo": archivo, "fallo_juez": True}
+        return {"archivo": archivo, "estado": documento.estado, "fallo_juez": True}
     return {
         "archivo": archivo,
+        "estado": documento.estado,
         "justificacion": veredicto.justificacion,
         "citas_relevantes": veredicto.citas_relevantes,
         "tipo_coherente": veredicto.tipo_coherente,
@@ -284,14 +303,16 @@ def _veredicto_guardado(archivo: str, veredicto: Veredicto | None, nombres: list
 
 
 async def _bloque_juez(
-    config: ConfiguracionJuez, casos: list[tuple[str, CasoJuzgado | None]], deterministas: dict[str, Any]
+    config: ConfiguracionJuez, propuestas: list[PropuestaParaJuzgar], deterministas: dict[str, Any]
 ) -> dict[str, Any]:
     """Juzga los documentos y la calibración, mide la concordancia y aplica la puerta."""
-    juzgables = [(archivo, caso) for archivo, caso in casos if caso is not None]
-    veredictos = [await config.juez.juzgar(caso) for _, caso in juzgables]
+    juzgables = [p for p in propuestas if p.caso is not None]
+    documentos = [
+        DocumentoJuzgado(estado=p.estado, veredicto=await config.juez.juzgar(p.caso)) for p in juzgables
+    ]
     del_juez = [await config.juez.juzgar(par.caso) for par in config.calibracion]
     acuerdo = calcular_concordancia(del_juez, [par.etiqueta for par in config.calibracion])
-    puerta = evaluar_puerta(deterministas, veredictos, acuerdo, config.umbrales)
+    puerta = evaluar_puerta(deterministas, documentos, acuerdo, config.umbrales)
     return {
         "modelo": config.modelo,
         "modo": puerta.modo,
@@ -301,7 +322,7 @@ async def _bloque_juez(
         "metricas": {
             **puerta.metricas_juez.model_dump(),
             # Documentos en los que el modelo evaluado no dio propuesta: no se juzgan ni cuentan.
-            "sin_propuesta_modelo": len(casos) - len(juzgables),
+            "sin_propuesta_modelo": len(propuestas) - len(juzgables),
         },
         "calibracion": {
             "pares": len(config.calibracion),
@@ -309,8 +330,8 @@ async def _bloque_juez(
             **acuerdo,
         },
         "veredictos": [
-            _veredicto_guardado(archivo, veredicto, config.nombres_partes)
-            for (archivo, _), veredicto in zip(juzgables, veredictos, strict=True)
+            _veredicto_guardado(p.archivo, documento, config.nombres_partes)
+            for p, documento in zip(juzgables, documentos, strict=True)
         ],
     }
 
@@ -330,10 +351,9 @@ def guardar(resultado: dict[str, Any], destino: Path = RESULTADO) -> None:
 def _configurar_juez(ajustes: Any, calibracion: Path) -> ConfiguracionJuez:
     from expedientes.evaluacion.juez import crear_juez
 
-    modelo = ajustes.azure_openai_despliegue_juez if ajustes.proveedor_ia == "azure" else ajustes.modelo_juez
     return ConfiguracionJuez(
         juez=crear_juez(ajustes),
-        modelo=modelo,
+        modelo=ajustes.modelo_del_juez,
         calibracion=leer_calibracion(calibracion),
         umbrales=UmbralesPuerta.desde_ajustes(ajustes),
         nombres_partes=nombres_de_partes(EXPEDIENTES),
@@ -374,7 +394,7 @@ async def _ejecutar(destino: Path, con_juez: bool, calibracion: Path) -> int:
             lambda consulta: embeber(consulta, "search_query: "),
             umbral=ajustes.umbral_confianza,
             proveedor=ajustes.proveedor_ia,
-            modelo=ajustes.modelo_llm,
+            modelo=ajustes.modelo_evaluado,
             juez=config_juez,
         )
     finally:

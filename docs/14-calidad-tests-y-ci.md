@@ -111,6 +111,8 @@ base contiene «test».
 | Arranques concurrentes sobre una base nueva no se pisan | `test_gestor_api_y_worker_a_la_vez_sobre_una_base_nueva`, `test_dos_arranques_a_la_vez_sobre_una_base_nueva` | `test_arranque.py` |
 | El gestor solo atiende los `Host` configurados | `test_el_gestor_solo_atiende_los_hosts_configurados` | `gestor/test_configuracion.py` |
 | El checkpointer solo revive los tipos del estado | `test_checkpointer_solo_revive_los_tipos_del_estado` | `agente/test_grafo.py` |
+| Sin la evaluación con el juez aprobada no se despliega: `azure-subir.sh` para antes de la fase 2, y la evaluación no recibe claves | `test_si_la_evaluacion_falla_el_script_para_antes_de_la_fase_2`, `test_la_evaluacion_usa_azure_el_juez_y_la_base_de_evaluacion_sin_claves`, `test_solo_evaluar_no_aplica_la_plantilla_ni_despliega_nada` | `test_azure_subir.py` |
+| El juez no bloquea por lo que la validación ya frenó, pero los datos personales cuentan en cualquier propuesta | `test_una_nota_baja_en_un_documento_que_va_a_revision_no_hace_fallar`, `test_una_nota_baja_en_un_documento_validado_hace_fallar`, `test_los_datos_personales_cuentan_tambien_en_un_documento_que_va_a_revision` | `evaluacion/test_puerta.py` |
 
 > [!NOTE]
 > La **auditoría de solo inserción** la impone un disparador (`app.auditoria_inmutable`, en
@@ -283,15 +285,17 @@ forma parte de la puerta ni de la CI.
 `make evals-juez` (`evaluar.py --juez`) añade a la evaluación un segundo modelo que puntúa el motivo y las
 citas de cada propuesta con una rúbrica ([ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)).
 Su resultado va al bloque `juez` de `resultado.json` y el código de salida lo decide una puerta
-determinista: `validados_erroneos > 0` falla siempre; lo que mide el juez (motivos justificados, datos
-personales, fallos del juez) solo bloquea si el juez está calibrado, es decir, si una persona ha revisado
+determinista: `validados_erroneos > 0` falla siempre; lo que mide el juez (motivos justificados entre las
+propuestas validadas, datos personales en cualquiera, fallos del juez) solo bloquea si el juez está calibrado, es decir, si una persona ha revisado
 las etiquetas de `backend/datos/juez_calibracion.jsonl` y el juez coincide con ellas. Hasta entonces el
 modo es `solo_informe` y lo dice. Las etiquetas se revisan con `make revisar-calibracion`.
 
 Los tests no usan ningún modelo: `tests/evaluacion/` prueba la rúbrica, el juez (con `respx`), la
 concordancia, la puerta y el enmascarado de la razón con un juez falso; `tests/test_evaluar.py` prueba el
 bloque `juez` y el código de salida; `tests/test_revisar_calibracion.py` prueba la revisión y comprueba el
-fichero de calibración. El juez, como la evaluación, necesita un modelo y no forma parte de la CI.
+fichero de calibración. `tests/test_azure_subir.py` ejecuta `scripts/azure-subir.sh` con `az` y `uv` falsos
+y comprueba que, si la evaluación con el juez no pasa, el despliegue para antes de la fase 2. El juez, como
+la evaluación, necesita un modelo y no forma parte de la CI.
 
 ## Dónde está en el código
 
