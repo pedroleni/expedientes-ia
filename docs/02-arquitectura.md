@@ -62,6 +62,7 @@ Python**, cada uno con su orden de arranque, y comparten un único Postgres con 
 | **API** | `uvicorn expedientes.api.app:app` | 8000 (8010 en el host) | Valida el JWT, aplica roles y grupos, sube los PDF al gestor, crea el hilo y el trabajo, enseña la bandeja y la tarjeta, y reanuda el grafo cuando alguien decide. | La de la persona, mediante OBO, para todo lo que pide al gestor. |
 | **Worker** | `python -m expedientes.worker` | Ninguno | Toma trabajos de la cola y ejecuta el grafo hasta la pausa humana. | Identidad de aplicación de solo lectura (`Documentos.Leer`). |
 | **Gestor documental** | `uvicorn expedientes.gestor.app:app` | 8001 | Guarda documentos y expedientes, y los expone como herramientas MCP. Valida el token y los permisos por grupo en cada llamada. | Ninguna ante los demás servicios: es quien comprueba sus identidades. En Azure calcula los embeddings con la identidad gestionada. |
+| **Gestor documental en TypeScript** (alternativa) | `make arrancar-ts`: sustituye al servicio `gestor` por `node dist/servidor.js` | 8001 | El mismo contrato que el gestor de Python, con Express y el SDK de MCP para TypeScript. Ver [El gestor en TypeScript](18-gestor-en-typescript.md). | La misma que el gestor de Python. |
 | **PostgreSQL** | `pgvector/pgvector:pg17` en local; Flexible Server en Azure | 5432 (5433 en el host) | Datos del gestor, cola, hilos, auditoría y checkpoints del grafo. | — |
 
 El **modelo de lenguaje** y los **embeddings** son externos: Ollama en el host en local, y Azure OpenAI
@@ -251,6 +252,7 @@ expedientes-ia/
 │   ├── tests/              pytest
 │   ├── evaluar.py          evaluación del agente
 │   └── Dockerfile          una imagen para API, worker y gestor
+├── gestor-ts/              gestor documental alternativo en TypeScript (Express, MCP, jose)
 ├── frontend/               React + Vite + MSAL
 ├── infra/                  Bicep del despliegue en Azure
 ├── scripts/                Entra ID, Azure y puerta de calidad
@@ -259,6 +261,7 @@ expedientes-ia/
 ├── .github/workflows/      CI y comprobación de la revisión de clean code
 ├── .claude/agents/         agente de revisión de clean code
 ├── docker-compose.yml
+├── docker-compose.ts.yml   sustituye el gestor por el de TypeScript
 └── Makefile
 ```
 

@@ -6,6 +6,10 @@ sus cuatro herramientas, la bandeja REST por la que entran los PDF, la búsqueda
 el cliente MCP con el que el agente le habla. La decisión de fondo está en el ADR
 [0004](adr/0004-mcp-con-permisos-en-el-gestor.md).
 
+> [!NOTE]
+> Existe una segunda implementación de este gestor en TypeScript, con el mismo contrato, que se activa
+> con `make arrancar-ts`. Se describe en [El gestor en TypeScript](18-gestor-en-typescript.md).
+
 ## Qué es y por qué es un servicio aparte
 
 En un despacho real, los documentos vivirían en un gestor documental corporativo. Aquí ese papel lo

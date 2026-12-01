@@ -20,10 +20,12 @@ flowchart TB
     flujo --> adr3["ADR 0003<br/>LangGraph con checkpointer en Postgres"]
     herramientas --> adr4["ADR 0004<br/>MCP con los permisos en el gestor"]
     ia --> adr5["ADR 0005<br/>proveedor de IA intercambiable"]
+    herramientas --> adr6["ADR 0006<br/>el gestor en TypeScript"]
 
     adr1 -.->|"el archivado exige una persona"| adr3
     adr2 -.->|"la reanudación ocurre en la API"| adr3
     adr4 -.->|"el gestor comprueba los tokens de 0001"| adr1
+    adr6 -.->|"cumple el contrato de 0004"| adr4
 ```
 
 ## Las decisiones de arquitectura
@@ -67,6 +69,14 @@ flowchart TB
 | **Decisión** | `PROVEEDOR_IA` elige Ollama o Azure OpenAI. En Azure, solo identidad gestionada; el servicio no arranca si encuentra una clave. Los dos proveedores dan vectores de 768 dimensiones. |
 | **Se descartó** | Solo Azure OpenAI; solo Ollama; Azure OpenAI con la clave en un almacén de secretos. |
 | **Coste aceptado** | Cambiar a un modelo de embeddings con otra dimensión obliga a reindexar, y los modelos se comportan distinto: la validación determinista es la que mantiene estable la calidad. |
+
+### [0006. El gestor documental en TypeScript](adr/0006-gestor-en-typescript.md)
+
+| | |
+| --- | --- |
+| **Decisión** | Una segunda implementación del gestor en Node y TypeScript, con el mismo contrato, la misma base de datos y el token validado con `jose`. Se activa con `make arrancar-ts`. |
+| **Se descartó** | Dejar solo Python; reescribir también el agente; sustituir la implementación de Python; un servidor MCP con sesiones. |
+| **Coste aceptado** | Dos implementaciones que mantener, un extractor de PDF distinto (`unpdf` frente a `pypdf`) y un fichero de paridad que hay que regenerar. |
 
 ## Decisiones menores
 
@@ -129,7 +139,7 @@ flowchart LR
 
 | Fichero | Qué contiene |
 | --- | --- |
-| [`docs/adr/`](adr/) | Los cinco ADR completos, con su contexto, alternativas y consecuencias. |
+| [`docs/adr/`](adr/) | Los seis ADR completos, con su contexto, alternativas y consecuencias. |
 | [`README.md`](../README.md) | La hoja de ruta resumida. |
 | [`api/app.py`](../backend/src/expedientes/api/app.py) | El orden de comprobaciones de la decisión y la reserva atómica. |
 | [`agente/grafo.py`](../backend/src/expedientes/agente/grafo.py) | El estado mínimo y la reanudación. |
@@ -139,4 +149,4 @@ flowchart LR
 
 ---
 
-[← 15. Cómo se construyó con IA](15-desarrollo-con-ia.md) · [Índice](README.md) · [17. Glosario →](17-glosario.md)
+[← 15. Cómo se construyó con IA](15-desarrollo-con-ia.md) · [Índice](README.md) · [18. El gestor en TypeScript →](18-gestor-en-typescript.md)

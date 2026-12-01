@@ -54,7 +54,8 @@ flowchart LR
 | 14 | [Calidad, tests y CI](14-calidad-tests-y-ci.md) | La estrategia de tests, la puerta automática, GitHub Actions y el agente de revisión de clean code. |
 | 15 | [Cómo se construyó con IA](15-desarrollo-con-ia.md) | El método con Claude Code y agentes: plan, tareas en paralelo, revisiones, elección de modelo y lo que encontraron. |
 | 16 | [Decisiones, limitaciones y siguientes pasos](16-decisiones-y-limitaciones.md) | Los ADR resumidos, las decisiones menores, lo que falta y la hoja de ruta. |
-| 17 | [Glosario](17-glosario.md) | Los términos de identidad, agentes, MCP y Azure que usa la documentación. |
+| 18 | [El gestor en TypeScript](18-gestor-en-typescript.md) | La segunda implementación del gestor: mismo contrato, librerías, validación del token con `jose`, paridad del PDF, arranque y prueba con el cliente Python. |
+| 19 | [Glosario](19-glosario.md) | Los términos de identidad, agentes, MCP y Azure que usa la documentación. |
 
 ## Por dónde empezar
 
@@ -66,6 +67,7 @@ flowchart LR
     inicio -->|"revisar la seguridad"| r3["6 Identidad<br/>7 Gestor y MCP<br/>8 Seguridad"]
     inicio -->|"arrancarlo o desplegarlo"| r4["12 Desarrollo en local<br/>13 Despliegue en Azure"]
     inicio -->|"cambiar el código"| r5["9 Datos<br/>10 API<br/>11 Frontend<br/>14 Calidad y CI"]
+    inicio -->|"ver el gestor en otro lenguaje"| r7["18 El gestor en TypeScript"]
     inicio -->|"saber por qué está así"| r6["15 Cómo se construyó<br/>16 Decisiones"]
 ```
 
@@ -74,7 +76,7 @@ flowchart LR
 | Documento | Qué contiene |
 | --- | --- |
 | [`README.md`](../README.md) | La presentación del proyecto y el arranque rápido. |
-| [`docs/adr/`](adr/) | Los cinco registros de decisiones de arquitectura. |
+| [`docs/adr/`](adr/) | Los seis registros de decisiones de arquitectura. |
 | [`docs/clean-code.md`](clean-code.md) | Las normas de código contra las que revisa el agente de clean code. |
 | [`infra/README.md`](../infra/README.md) | El despliegue en Azure, recurso a recurso. |
 | [`evaluaciones/README.md`](../evaluaciones/README.md) | Cómo leer el resultado de la evaluación. |
