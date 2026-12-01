@@ -231,6 +231,8 @@ ficheros de configuración distintos por entorno.
 | [0003](adr/0003-langgraph-con-checkpointer-postgres.md) | LangGraph con checkpointer de Postgres para la pausa humana, en vez de una máquina de estados hecha a mano. |
 | [0004](adr/0004-mcp-con-permisos-en-el-gestor.md) | El gestor expone MCP y aplica él los permisos; no se fía de quien lo llama. |
 | [0005](adr/0005-proveedor-de-ia-intercambiable.md) | Proveedor de IA intercambiable: Ollama en local y Azure OpenAI con identidad gestionada, sin claves. |
+| [0006](adr/0006-gestor-en-typescript.md) | El gestor documental también existe en TypeScript, con el mismo contrato MCP; el agente no nota la diferencia. |
+| [0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md) | Un LLM como juez de los motivos, que solo bloquea si está calibrado con etiquetas humanas; lo determinista bloquea siempre. |
 
 ## Estructura del repositorio
 
