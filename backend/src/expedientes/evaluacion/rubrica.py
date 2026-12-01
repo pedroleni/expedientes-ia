@@ -1,8 +1,8 @@
 """Rúbrica del juez: qué puntúa, con qué escala y el esquema de su respuesta."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # En los criterios de 1 a 5, un 4 o más es «aprobado» (la concordancia y la puerta binarizan así).
 NOTA_APROBADO = 4
@@ -16,7 +16,8 @@ Puntúa cada criterio por separado: una nota no arrastra a las demás.
 justificacion (de 1 a 5): ¿el motivo explica, con lo que dice el documento, por qué va al expediente \
 propuesto? Si la propuesta no elige expediente (null), juzga si el motivo explica por qué no se puede \
 elegir ninguno; por ejemplo, «El documento no tiene número de procedimiento y el asunto encaja con dos \
-candidatos» merece un 5.
+candidatos» merece un 5. Pero si el documento identifica a un candidato (su número de procedimiento y \
+su asunto o sus partes coinciden) y la propuesta es null, el motivo no se sostiene: nota 2.
 - 5: da el dato que identifica el expediente (el número de procedimiento), lo confirma con otro del \
 documento (el asunto o el papel de las partes) y todo coincide con el candidato elegido. Ejemplo: «El \
 número 512/2025 y la reclamación por facturas de suministro coinciden con el expediente elegido.»
@@ -68,6 +69,12 @@ class Veredicto(BaseModel):
     citas_relevantes: Nota
     tipo_coherente: bool
     datos_personales_en_motivo: bool
+
+    @field_validator("razon", mode="before")
+    @classmethod
+    def _recortar_razon(cls, razon: Any) -> Any:
+        # Una razón larga no invalida las notas: se recorta. Las notas fuera de rango sí son un fallo.
+        return razon[:LONGITUD_RAZON] if isinstance(razon, str) else razon
 
 
 class EtiquetaPersona(Veredicto):

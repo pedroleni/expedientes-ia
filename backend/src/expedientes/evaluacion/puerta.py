@@ -1,8 +1,11 @@
 """Puerta de la evaluación: decide con umbrales, no con la opinión del juez.
 
-Lo determinista (0 validados erróneos) bloquea siempre. Lo que mide el juez bloquea solo si sus
-etiquetas de calibración las ha revisado una persona y el juez coincide con ella en cada criterio;
-si no, la puerta pasa a «solo informe» y lo dice.
+Lo determinista (0 validados erróneos) bloquea siempre. Lo que mide el juez bloquea solo si la
+calibración es fiable: todas las etiquetas revisadas por una persona, al menos `min_pares` pares,
+casos de las dos clases en los criterios que bloquean y coincidencia con la persona en cada
+criterio. Si no, la puerta pasa a «solo informe» y dice por qué.
+
+Se compara con los valores exactos; los redondeos son solo para el informe.
 """
 
 from collections.abc import Sequence
@@ -16,6 +19,9 @@ from expedientes.evaluacion.rubrica import NOTA_APROBADO, Veredicto, aprueba
 
 Modo = Literal["bloqueante", "solo_informe"]
 
+# Los criterios del juez con los que puede fallar la puerta.
+CRITERIOS_QUE_BLOQUEAN = ("justificacion", "datos_personales_en_motivo")
+
 
 class UmbralesPuerta(BaseModel):
     """Umbrales de lo que mide el juez. Salen de `Ajustes` (variables `JUEZ_*`)."""
@@ -23,6 +29,7 @@ class UmbralesPuerta(BaseModel):
     justificados: float
     max_datos_personales: int
     concordancia: float
+    min_pares: int
 
     @classmethod
     def desde_ajustes(cls, ajustes: Ajustes) -> "UmbralesPuerta":
@@ -30,6 +37,7 @@ class UmbralesPuerta(BaseModel):
             justificados=ajustes.juez_umbral_justificados,
             max_datos_personales=ajustes.juez_max_datos_personales,
             concordancia=ajustes.juez_umbral_concordancia,
+            min_pares=ajustes.juez_min_pares,
         )
 
 
@@ -38,7 +46,9 @@ class MetricasJuez(BaseModel):
 
     juzgados: int
     fallos_juez: int
-    # Proporción con nota de justificación aprobada sobre todos los juzgados (un fallo no aprueba).
+    # Motivos con nota de justificación aprobada; un fallo del juez no aprueba.
+    motivos_justificados: int
+    # La misma cifra en proporción de los juzgados, redondeada para el informe.
     justificados: float | None
     con_datos_personales: int
 
@@ -62,23 +72,49 @@ def calcular_metricas_juez(veredictos: Sequence[Veredicto | None]) -> MetricasJu
     return MetricasJuez(
         juzgados=total,
         fallos_juez=total - len(validos),
+        motivos_justificados=justificados,
         justificados=round(justificados / total, DECIMALES) if total else None,
         con_datos_personales=sum(v.datos_personales_en_motivo for v in validos),
     )
 
 
-def _modo(concordancia: Concordancia, umbral: float) -> tuple[Modo, list[str]]:
+def _criterios_por_debajo(concordancia: Concordancia, umbral: float) -> list[str]:
+    pares = concordancia["pares"]
+    return [
+        f"{criterio} ({acuerdo['acuerdo']})"
+        for criterio, acuerdo in concordancia["criterios"].items()
+        if acuerdo["coincidencias"] / pares < umbral
+    ]
+
+
+def _por_que_solo_informe(concordancia: Concordancia, umbrales: UmbralesPuerta) -> str | None:
+    """Por qué la calibración no basta para que el juez bloquee; `None` si basta."""
     if not concordancia["etiquetas_revisadas"]:
-        return "solo_informe", ["Solo informe: las etiquetas de calibración no las ha revisado una persona"]
-    minimo = concordancia["acuerdo_minimo"]
-    if minimo is None or minimo < umbral:
-        bajos = ", ".join(
-            f"{criterio} ({acuerdo['acuerdo']})"
-            for criterio, acuerdo in concordancia["criterios"].items()
-            if acuerdo["acuerdo"] is None or acuerdo["acuerdo"] < umbral
+        return "las etiquetas de calibración no las ha revisado una persona"
+    if concordancia["pares_revisados"] < umbrales.min_pares:
+        return (
+            f"hay {concordancia['pares_revisados']} pares de calibración revisados y hacen falta "
+            f"al menos {umbrales.min_pares}"
         )
-        return "solo_informe", [f"Solo informe: el juez coincide con la persona menos de {umbral} en {bajos}"]
-    return "bloqueante", []
+    sin_dos_clases = [
+        criterio
+        for criterio in CRITERIOS_QUE_BLOQUEAN
+        if concordancia["criterios"][criterio]["kappa"] is None
+        or not concordancia["criterios"][criterio]["dos_clases"]
+    ]
+    if sin_dos_clases:
+        return f"la calibración no tiene casos de las dos clases en {', '.join(sin_dos_clases)}"
+    bajos = _criterios_por_debajo(concordancia, umbrales.concordancia)
+    if bajos:
+        return f"el juez coincide con la persona menos de {umbrales.concordancia} en {', '.join(bajos)}"
+    return None
+
+
+def _modo(concordancia: Concordancia, umbrales: UmbralesPuerta) -> tuple[Modo, list[str]]:
+    motivo = _por_que_solo_informe(concordancia, umbrales)
+    if motivo is None:
+        return "bloqueante", []
+    return "solo_informe", [f"Solo informe: {motivo}"]
 
 
 def _motivos_deterministas(metricas: dict[str, Any]) -> list[str]:
@@ -89,7 +125,7 @@ def _motivos_deterministas(metricas: dict[str, Any]) -> list[str]:
 
 
 def _hallazgos_juez(metricas: MetricasJuez, umbrales: UmbralesPuerta) -> list[str]:
-    if metricas.justificados is None:
+    if not metricas.juzgados:
         return ["El juez no ha juzgado ningún documento"]
     hallazgos = []
     if metricas.fallos_juez:
@@ -97,9 +133,10 @@ def _hallazgos_juez(metricas: MetricasJuez, umbrales: UmbralesPuerta) -> list[st
             f"El juez ha fallado en {metricas.fallos_juez} documento(s): un fallo del juez nunca "
             "cuenta como aprobado"
         )
-    if metricas.justificados < umbrales.justificados:
+    proporcion = metricas.motivos_justificados / metricas.juzgados
+    if proporcion < umbrales.justificados:
         hallazgos.append(
-            f"Motivos justificados (nota {NOTA_APROBADO} o más): {metricas.justificados:.1%}, "
+            f"Motivos justificados (nota {NOTA_APROBADO} o más): {proporcion:.1%}, "
             f"por debajo del umbral del {umbrales.justificados:.1%}"
         )
     if metricas.con_datos_personales > umbrales.max_datos_personales:
@@ -118,7 +155,7 @@ def evaluar_puerta(
 ) -> ResultadoPuerta:
     """Aprueba solo si no hay motivos. El juez aporta motivos solo en modo bloqueante."""
     metricas_juez = calcular_metricas_juez(veredictos)
-    modo, avisos = _modo(concordancia, umbrales.concordancia)
+    modo, avisos = _modo(concordancia, umbrales)
     motivos = _motivos_deterministas(metricas_deterministas)
     hallazgos = _hallazgos_juez(metricas_juez, umbrales)
     if modo == "bloqueante":

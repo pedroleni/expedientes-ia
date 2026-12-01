@@ -37,8 +37,9 @@ FUERA_DE_ESQUEMA = {
     "nota_cero": json.dumps({**VALIDO, "justificacion": 0}),
     "nota_seis": json.dumps({**VALIDO, "citas_relevantes": 6}),
     "falta_un_criterio": json.dumps({k: v for k, v in VALIDO.items() if k != "datos_personales_en_motivo"}),
-    "razon_demasiado_larga": json.dumps({**VALIDO, "razon": "x" * 301}),
+    "razon_que_no_es_texto": json.dumps({**VALIDO, "razon": 7}),
 }
+RAZON_LARGA = "x" * 280 + "y" * 40
 
 
 def _respuesta_ollama(contenido: str) -> httpx.Response:
@@ -107,6 +108,13 @@ def test_el_veredicto_fuera_de_esquema_no_se_acepta(contenido):
         Veredicto.model_validate_json(contenido)
 
 
+def test_una_razon_demasiado_larga_se_recorta_y_no_invalida_el_veredicto():
+    veredicto = Veredicto.model_validate_json(json.dumps({**VALIDO, "razon": RAZON_LARGA}))
+
+    assert veredicto.razon == RAZON_LARGA[:300]
+    assert veredicto.justificacion == 5
+
+
 def test_la_rubrica_cubre_cada_criterio_del_veredicto():
     criterios = [campo for campo in Veredicto.model_fields if campo != "razon"]
 
@@ -122,6 +130,12 @@ def test_la_rubrica_tiene_un_ejemplo_de_cada_nota(criterio):
         linea = re.search(rf"^- {nota}: .*$", bloque, flags=re.MULTILINE)
         assert linea, f"{criterio}: falta la nota {nota}"
         assert "Ejemplo" in linea.group(), f"{criterio}: la nota {nota} no tiene ejemplo"
+
+
+def test_la_rubrica_puntua_con_un_2_un_null_cuando_el_documento_identifica_un_candidato():
+    bloque = RUBRICA.split("justificacion (")[1].split("\n\n")[0]
+
+    assert re.search(r"identifica a un candidato.*null.*no se sostiene: nota 2", bloque)
 
 
 def test_el_caso_juzgado_se_crea_con_los_modelos_del_agente_y_sin_nif():
@@ -177,6 +191,18 @@ async def test_una_respuesta_fuera_de_esquema_es_un_fallo_del_juez(contenido):
     respx.post(f"{URL}/api/chat").mock(return_value=_respuesta_ollama(contenido))
 
     assert await JuezOllama("gemma3:12b", URL).juzgar(caso()) is None
+
+
+@respx.mock
+async def test_una_razon_larga_del_modelo_se_recorta_y_el_veredicto_cuenta():
+    respx.post(f"{URL}/api/chat").mock(
+        return_value=_respuesta_ollama(json.dumps({**VALIDO, "razon": RAZON_LARGA}))
+    )
+
+    veredicto = await JuezOllama("gemma3:12b", URL).juzgar(caso())
+
+    assert veredicto is not None
+    assert len(veredicto.razon) == 300
 
 
 @respx.mock

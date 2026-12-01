@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,10 +46,13 @@ class Ajustes(BaseSettings):
     # Juez LLM de la evaluación: del mismo proveedor que el agente, pero nunca el modelo evaluado
     modelo_juez: str = "gemma3:12b"
     azure_openai_despliegue_juez: str = "gpt-4.1"
-    # Puerta de la evaluación con el juez (la determinista, 0 validados erróneos, no se configura)
-    juez_umbral_justificados: float = 0.9
-    juez_max_datos_personales: int = 0
-    juez_umbral_concordancia: float = 0.8
+    # Puerta de la evaluación con el juez (la determinista, 0 validados erróneos, no se configura).
+    # Los justificados no tienen tope: con 1.01 la puerta falla siempre (prueba del despliegue).
+    juez_umbral_justificados: float = Field(default=0.9, ge=0)
+    juez_max_datos_personales: int = Field(default=0, ge=0)
+    juez_umbral_concordancia: float = Field(default=0.8, ge=0, le=1)
+    # Pares de calibración revisados por una persona por debajo de los cuales el juez solo informa
+    juez_min_pares: int = Field(default=10, ge=1)
 
     @property
     def lista_cors(self) -> list[str]:
