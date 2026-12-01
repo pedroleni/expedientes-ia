@@ -216,11 +216,14 @@ function jwksDeEntra(tenantId: string): JWTVerifyGetKey {
     try {
       return await remoto(cabecera, token);
     } catch (error) {
-      const esDelToken =
+      // Los errores de jose que `motivoDeError` ya clasifica pasan tal cual: «clave» si no hay una
+      // clave para el `kid` y «jwks» si Entra no responde a tiempo. Cualquier otro fallo al leer el
+      // JWKS se envuelve para que también acabe en «jwks».
+      const joseLoClasifica =
         error instanceof errors.JWKSNoMatchingKey ||
         error instanceof errors.JWKSMultipleMatchingKeys ||
         error instanceof errors.JWKSTimeout;
-      throw esDelToken ? error : new ErrorConexionJwks(error);
+      throw joseLoClasifica ? error : new ErrorConexionJwks(error);
     }
   };
 }
