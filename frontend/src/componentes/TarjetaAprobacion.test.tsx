@@ -57,13 +57,20 @@ describe("TarjetaAprobacion", () => {
     pintar();
     expect(screen.getByText("El número de procedimiento no coincide con el del expediente")).toBeInTheDocument();
     expect(screen.getByText("82 %")).toBeInTheDocument();
-    expect(screen.getByText(/EXP-003/)).toBeInTheDocument();
+    // El id del expediente propuesto, junto a su número y título.
+    expect(screen.getByText("(EXP-003)")).toBeInTheDocument();
   });
 
   it("aprobar_envia_decision", async () => {
     pintar();
     await userEvent.click(screen.getByRole("button", { name: "Aprobar" }));
     await waitFor(() => expect(cuerpos).toEqual([{ accion: "aprobar" }]));
+  });
+
+  it("desplegable_de_corregir_muestra_el_id_de_cada_expediente", () => {
+    pintar();
+    expect(screen.getByRole("option", { name: "214/2026 · Nordelia S.L. contra Vexa (EXP-003)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "310/2026 · Otro asunto (EXP-005)" })).toBeInTheDocument();
   });
 
   it("corregir_exige_elegir_expediente", async () => {

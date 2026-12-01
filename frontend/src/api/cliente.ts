@@ -12,6 +12,8 @@ export class ErrorApi extends Error {
 
 export type ObtenerToken = () => Promise<string>;
 
+const MENSAJE_FORMATO_INESPERADO = "La respuesta del servidor no tiene el formato esperado";
+
 async function tokenMsal(): Promise<string> {
   const { pca, ALCANCES_API } = await import("../auth/msal");
   const cuenta = pca.getActiveAccount() ?? pca.getAllAccounts()[0];
@@ -54,5 +56,10 @@ export async function pedir<T>(ruta: string, esquema: z.ZodType<T>, init: Reques
   const base = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
   const r = await fetch(base + ruta, { ...init, headers: cabeceras });
   if (!r.ok) throw new ErrorApi(r.status, await mensajeDeError(r));
-  return esquema.parse(await r.json());
+  const resultado = esquema.safeParse(await r.json());
+  if (!resultado.success) {
+    console.error("Respuesta de " + ruta + " con formato inesperado", resultado.error.issues);
+    throw new ErrorApi(r.status, MENSAJE_FORMATO_INESPERADO);
+  }
+  return resultado.data;
 }
