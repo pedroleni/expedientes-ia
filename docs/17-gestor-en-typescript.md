@@ -32,6 +32,10 @@ El gestor en TypeScript vive en su propio repositorio,
 `make tests-ts` tiene que estar clonado en la carpeta hermana de esta (`../expedientes-gestor-ts`). En este
 apartado sus ficheros se nombran como texto, con rutas relativas a la raíz de ese repositorio.
 
+Este apartado lo cuenta visto desde aquí. El detalle de cada pieza (el servidor MCP, la validación del token,
+la bandeja, los datos, la seguridad, los tests y sus decisiones) está en
+[su propia documentación](https://github.com/pedroleni/expedientes-gestor-ts/blob/main/docs/README.md).
+
 La separación sigue la frontera del sistema. El gestor es «el otro sistema» al que la API y el agente
 llaman: tiene su propio lenguaje, sus propias dependencias, su propia imagen, su propia puerta
 (`npm run puerta`) y su propia CI. Lo que lo une a este repositorio es solo el contrato:
