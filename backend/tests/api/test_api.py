@@ -20,7 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from expedientes.agente.grafo import construir_grafo, preparar_checkpointer
 from expedientes.agente.puertos import ErrorLLM
-from expedientes.api.app import Recursos, crear_app, identidad_actual
+from expedientes.api.app import Recursos, _liberar, _reservar, crear_app, identidad_actual
 from expedientes.identidad import AMBITO_API, ErrorToken, Identidad, ValidadorEntra, esquema_bearer
 from expedientes.worker import procesar_siguiente
 from tests.agente.falsos import (
@@ -462,6 +462,64 @@ async def test_documento_decidiendo_se_ve_pendiente_sin_poder_decidir(entorno):
     assert vista["estado"] == "pendiente_revision"
     assert vista["puede_decidir"] is False
     assert pendientes == []
+
+
+async def _dejar_decidiendo(pool, documento_id: str, hace: str) -> None:
+    """Simula una API que murió a mitad de decidir: el hilo se quedó reservado hace `hace`."""
+    async with pool.connection() as conexion:
+        await conexion.execute(
+            "UPDATE app.hilos SET estado = 'decidiendo', actualizado = now() - %s::interval "
+            "WHERE documento_id = %s",
+            (hace, documento_id),
+        )
+
+
+async def test_reserva_caducada_vuelve_a_poder_decidirse(entorno):
+    documento_id = await entorno.subir_y_procesar()
+    await _dejar_decidiendo(entorno.pool, documento_id, "10 minutes")
+
+    [pendiente] = (await entorno.pedir("GET", "/pendientes")).json()
+    vista = (await entorno.pedir("GET", f"/documentos/{documento_id}")).json()
+    respuesta = await entorno.decidir(documento_id, {"accion": "aprobar"})
+
+    assert pendiente["documento_id"] == documento_id
+    assert pendiente["estado"] == "pendiente_revision"
+    assert vista["estado"] == "pendiente_revision"
+    assert vista["puede_decidir"] is True
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["estado"] == "archivado"
+
+
+async def test_reserva_reciente_sigue_bloqueada(entorno):
+    documento_id = await entorno.subir_y_procesar()
+    await _dejar_decidiendo(entorno.pool, documento_id, "1 minute")
+
+    pendientes = (await entorno.pedir("GET", "/pendientes")).json()
+    vista = (await entorno.pedir("GET", f"/documentos/{documento_id}")).json()
+    respuesta = await entorno.decidir(documento_id, {"accion": "aprobar"})
+
+    assert pendientes == []
+    assert vista["puede_decidir"] is False
+    assert respuesta.status_code == 409
+    assert entorno.gestor.archivados == []
+    assert await _estado_hilo(entorno.pool, documento_id) == "decidiendo"
+
+
+async def test_liberar_una_reserva_abandonada_no_suelta_la_nueva(entorno):
+    # La petición que reservó hace 10 minutos acaba tarde, cuando otra ya ha tomado el relevo.
+    documento_id = await entorno.subir_y_procesar()
+    await _dejar_decidiendo(entorno.pool, documento_id, "10 minutes")
+    abandonada = await _fila(
+        entorno.pool, "SELECT actualizado FROM app.hilos WHERE documento_id = %s", documento_id
+    )
+    nueva = await _reservar(entorno.pool, documento_id)
+    assert nueva is not None
+
+    await _liberar(entorno.pool, documento_id, abandonada["actualizado"])
+    assert await _estado_hilo(entorno.pool, documento_id) == "decidiendo"
+
+    await _liberar(entorno.pool, documento_id, nueva["actualizado"])
+    assert await _estado_hilo(entorno.pool, documento_id) == "pendiente_revision"
 
 
 # --- Bandeja de pendientes ---------------------------------------------------------------

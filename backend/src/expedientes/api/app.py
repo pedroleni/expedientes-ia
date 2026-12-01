@@ -16,6 +16,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from http import HTTPStatus
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Protocol
@@ -73,6 +74,14 @@ ESTADO_PROCESANDO = "procesando"
 ESTADO_PENDIENTE = "pendiente_revision"
 # Estado interno mientras una petición reanuda el grafo. Hacia fuera sigue siendo «pendiente».
 ESTADO_DECIDIENDO = "decidiendo"
+# Una reserva más antigua se da por abandonada (la API murió o se canceló a mitad de decidir).
+PLAZO_RESERVA = "5 minutes"
+# Hilos que se pueden decidir: pendientes, o reservados por una petición que no volvió.
+# Solo lleva constantes del módulo, nunca datos de la petición.
+_DECIDIBLE = (
+    f"(estado = '{ESTADO_PENDIENTE}' OR "
+    f"(estado = '{ESTADO_DECIDIENDO}' AND actualizado < now() - interval '{PLAZO_RESERVA}'))"
+)
 
 MENSAJE_SIN_ROL = "Hace falta el rol Abogado"
 MENSAJE_SIN_EQUIPO = "Tu usuario no pertenece a ningún equipo"
@@ -219,8 +228,8 @@ def _registrar_rutas(app: FastAPI) -> None:
         async with recursos.pool.connection() as conexion:
             cursor = await conexion.execute(
                 "SELECT documento_id::text AS documento_id, COALESCE(nombre_archivo, %s) AS nombre_archivo, "
-                "estado, expediente_propuesto, actualizado FROM app.hilos "
-                "WHERE estado = %s AND grupos_decision && %s::text[] ORDER BY actualizado, documento_id",
+                "%s AS estado, expediente_propuesto, actualizado FROM app.hilos "
+                f"WHERE {_DECIDIBLE} AND grupos_decision && %s::text[] ORDER BY actualizado, documento_id",
                 (NOMBRE_POR_DEFECTO, ESTADO_PENDIENTE, sorted(identidad.grupos)),
             )
             return [Pendiente(**fila) for fila in await cursor.fetchall()]
@@ -260,7 +269,8 @@ def _registrar_rutas(app: FastAPI) -> None:
         Reserva el hilo con un `UPDATE … WHERE estado = 'pendiente_revision'` atómico y corto:
         solo una petición lo consigue (las demás reciben 409). No se reanuda dentro de una
         transacción, porque los nodos del grafo escriben en `app.hilos` con otras conexiones.
-        Si algo falla, el hilo vuelve a `pendiente_revision`.
+        Si algo falla, el hilo vuelve a `pendiente_revision`. Si la petición muere sin
+        liberarlo, la reserva caduca a los cinco minutos y otra puede tomar el relevo.
         """
         _comprobar_cuerpo(cuerpo)
         identificador = _uuid_o_404(documento_id)
@@ -272,8 +282,8 @@ def _registrar_rutas(app: FastAPI) -> None:
             obo = await _pedir_obo(recursos, token)
             await _reanudar(recursos, identificador, decision, obo)
         finally:
-            # No hace nada si el grafo ya cerró el hilo (archivado o rechazado).
-            await _liberar(recursos.pool, identificador)
+            # No hace nada si el grafo ya cerró el hilo o si otra petición tomó el relevo.
+            await _liberar(recursos.pool, identificador, hilo["actualizado"])
         hilo = await _leer_hilo(recursos.pool, identificador)
         try:
             texto, candidatos = await _contenido_del_gestor(recursos, hilo, obo)
@@ -391,7 +401,7 @@ def _uuid_o_404(documento_id: str) -> str:
 
 _COLUMNAS_HILO = (
     "documento_id::text AS documento_id, nombre_archivo, subido_por, estado, "
-    "expediente_propuesto, candidatos, grupos_decision"
+    f"expediente_propuesto, candidatos, grupos_decision, actualizado, {_DECIDIBLE} AS decidible"
 )
 
 
@@ -463,7 +473,7 @@ async def _vista(
         validacion=validacion,
         texto=texto,
         candidatos=candidatos,
-        puede_decidir=estado == ESTADO_PENDIENTE
+        puede_decidir=hilo["decidible"]
         and ROL_ABOGADO in identidad.roles
         and _comparte_grupo(identidad, hilo),
     )
@@ -493,20 +503,23 @@ def _comprobar_cuerpo(cuerpo: CuerpoDecision) -> None:
 
 
 async def _reservar(pool: AsyncConnectionPool, documento_id: str) -> dict[str, Any] | None:
+    """Pasa el hilo a `decidiendo` si se puede decidir. Su `actualizado` identifica la reserva."""
     async with pool.connection() as conexion:
         cursor = await conexion.execute(
-            f"UPDATE app.hilos SET estado = %s, actualizado = now() "
-            f"WHERE documento_id = %s AND estado = %s RETURNING {_COLUMNAS_HILO}",
-            (ESTADO_DECIDIENDO, documento_id, ESTADO_PENDIENTE),
+            "UPDATE app.hilos SET estado = %s, actualizado = now() "
+            f"WHERE documento_id = %s AND {_DECIDIBLE} RETURNING {_COLUMNAS_HILO}",
+            (ESTADO_DECIDIENDO, documento_id),
         )
         return await cursor.fetchone()
 
 
-async def _liberar(pool: AsyncConnectionPool, documento_id: str) -> None:
+async def _liberar(pool: AsyncConnectionPool, documento_id: str, reservado_en: datetime) -> None:
+    """Devuelve el hilo a pendiente, pero solo si sigue con esta reserva y no con la de otra."""
     async with pool.connection() as conexion:
         await conexion.execute(
-            "UPDATE app.hilos SET estado = %s, actualizado = now() WHERE documento_id = %s AND estado = %s",
-            (ESTADO_PENDIENTE, documento_id, ESTADO_DECIDIENDO),
+            "UPDATE app.hilos SET estado = %s, actualizado = now() "
+            "WHERE documento_id = %s AND estado = %s AND actualizado = %s",
+            (ESTADO_PENDIENTE, documento_id, ESTADO_DECIDIENDO, reservado_en),
         )
 
 
