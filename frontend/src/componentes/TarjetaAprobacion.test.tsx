@@ -37,7 +37,7 @@ afterEach(() => servidor.resetHandlers());
 afterAll(() => servidor.close());
 beforeEach(() => {
   cuerpos = [];
-  fijarObtenerToken(async () => "token-de-prueba");
+  fijarObtenerToken(() => Promise.resolve("token-de-prueba"));
   import.meta.env.VITE_API_URL = "http://localhost:3000";
 });
 
