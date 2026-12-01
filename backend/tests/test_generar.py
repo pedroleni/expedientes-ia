@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from datos import generar
 from expedientes.agente.extractores import extraer_nifs, extraer_numeros_procedimiento
@@ -97,3 +98,44 @@ def test_validador_de_nif_rechaza_letra_mala():
     assert not generar.nif_valido("12345678A")
     assert generar.nif_valido("B12345674")
     assert not generar.nif_valido("B12345675")
+
+
+def test_ninguna_frase_acaba_en_doble_punto():
+    # Las razones sociales ya acaban en punto («S.A.», «S.L.»): no se añade otro.
+    for linea in EVALUACION:
+        texto = " ".join(_texto(linea["archivo"]).split())
+        assert ".." not in texto, linea["archivo"]
+
+
+def test_contrato_entre_particulares_sin_organo_ni_procedimiento():
+    texto = " ".join(_texto("12_contrato_sin_expediente.pdf").split())
+
+    assert texto.startswith("CONTRATO Partes:")
+    for referencia in ("juzgado", "órgano", "procedimiento", "tribunal"):
+        assert referencia not in texto.lower()
+
+
+async def test_subir_como_sistema_sustituye_los_pdf_regenerados(pool):
+    ajustes = SimpleNamespace(grupo_mercantil_id="grupo-mercantil", grupo_laboral_id="grupo-laboral")
+    archivo = "12_contrato_sin_expediente.pdf"
+    actual = (CARPETA / "pdf" / archivo).read_bytes()
+
+    assert await generar.subir_como_sistema(pool, ajustes) == 12
+    assert await generar.subir_como_sistema(pool, ajustes) == 0
+
+    # Un PDF guardado de una generación anterior se sustituye por el actual.
+    async with pool.connection() as conexion:
+        await conexion.execute(
+            "UPDATE gestor.documentos SET pdf = %s, texto = 'antiguo' WHERE nombre_archivo = %s",
+            (b"%PDF-antiguo", archivo),
+        )
+    assert await generar.subir_como_sistema(pool, ajustes) == 1
+
+    async with pool.connection() as conexion:
+        cursor = await conexion.execute(
+            "SELECT pdf, texto FROM gestor.documentos WHERE nombre_archivo = %s AND subido_por = 'sistema'",
+            (archivo,),
+        )
+        [fila] = await cursor.fetchall()
+    assert bytes(fila["pdf"]) == actual
+    assert fila["texto"] == _texto(archivo)

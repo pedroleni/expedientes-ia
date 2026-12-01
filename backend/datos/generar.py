@@ -384,7 +384,19 @@ NOTA = (
     "coincidencia con personas, empresas o procedimientos reales es casual. El contenido es "
     "genérico y no sustituye al análisis de un profesional."
 )
+# Un contrato entre particulares no tiene órgano ni procedimiento.
+NOTA_CONTRATO = (
+    "Este documento se redacta con fines exclusivamente ilustrativos y recoge la información "
+    "necesaria para identificarlo dentro de un archivo: partes, fecha y asunto. Cualquier "
+    "coincidencia con personas, empresas o contratos reales es casual. El contenido es genérico "
+    "y no sustituye al análisis de un profesional."
+)
 CIERRE = "Documento ficticio de demostración. Sin valor jurídico."
+
+
+def _frase(texto: str) -> str:
+    """Cierra la frase con punto, sin duplicarlo si ya acaba en uno (como «S.A.»)."""
+    return texto if texto.endswith(".") else texto + "."
 
 
 def _partes_texto(claves: tuple[str, ...]) -> str:
@@ -446,8 +458,10 @@ def _cuerpo(doc: Documento) -> list[str]:
         ]
     if tipo == "auto":
         return [
-            f"En Valdemora, a {doc.fecha}, el Juzgado dicta el siguiente AUTO en el procedimiento "
-            f"seguido entre {ambas}.",
+            _frase(
+                f"En Valdemora, a {doc.fecha}, el Juzgado dicta el siguiente AUTO en el procedimiento "
+                f"seguido entre {ambas}"
+            ),
             f"ANTECEDENTES. Se ha presentado escrito por una de las partes solicitando una medida "
             f"dentro del procedimiento. Los hechos de fondo son, en esencia, los siguientes: {hechos}",
             "RAZONAMIENTOS. Examinada la petición y las alegaciones de la parte contraria, el "
@@ -472,9 +486,11 @@ def _cuerpo(doc: Documento) -> list[str]:
     if tipo == "diligencia":
         sujeto = f"entre {ambas}" if len(nombres) > 1 else f"en el que figura como parte {primera}"
         return [
-            f"DILIGENCIA. En Valdemora, a {doc.fecha}, el letrado de la Administración de Justicia "
-            f"extiende la presente para hacer constar lo siguiente respecto del procedimiento "
-            f"{sujeto}.",
+            _frase(
+                f"DILIGENCIA. En Valdemora, a {doc.fecha}, el letrado de la Administración de Justicia "
+                f"extiende la presente para hacer constar lo siguiente respecto del procedimiento "
+                f"{sujeto}"
+            ),
             hechos,
             "Se incorpora esta diligencia a los autos y se unen a ellos los documentos a los que se "
             "refiere, quedando a disposición de las partes para su consulta en la sede del órgano.",
@@ -509,35 +525,42 @@ def _cuerpo(doc: Documento) -> list[str]:
         "separado y que firman como anexo a este documento. La parte arrendataria conservará el "
         "local en buen estado y lo devolverá en las condiciones en que lo recibió, salvo el "
         "desgaste normal derivado del uso.",
-        "Tercera. Las partes se someten, para cualquier controversia derivada de este contrato, a "
-        "los tribunales de la localidad donde se encuentra el inmueble, y firman por duplicado en "
-        "el lugar y la fecha indicados.",
+        "Tercera. Las partes resolverán de común acuerdo cualquier discrepancia sobre la "
+        "interpretación o el cumplimiento de este contrato, y firman por duplicado en el lugar y la "
+        "fecha indicados.",
     ]
 
 
-def _paragrafos(doc: Documento) -> list[str]:
-    laboral = doc.grupo == "laboral"
-    organo = ORGANO_LABORAL if laboral else ORGANO
-    cabecera = [organo]
+def _cabecera(doc: Documento) -> list[str]:
+    """Órgano, número de procedimiento (si lo hay) y tipo; un contrato solo lleva el tipo."""
+    if doc.tipo == "contrato":
+        return [doc.tipo.upper()]
+    cabecera = [ORGANO_LABORAL if doc.grupo == "laboral" else ORGANO]
     if doc.numero:
         cabecera.append(f"Procedimiento n.º {doc.numero}")
     cabecera.append(doc.tipo.upper())
+    return cabecera
+
+
+def _paragrafos(doc: Documento) -> list[str]:
     partes = "Partes: " + "; ".join(f"{PARTES[c][0]} ({PARTES[c][1]})" for c in doc.partes) + "."
     cuerpo = _cuerpo(doc)
     if doc.extra:
         cuerpo[-2] = f"{cuerpo[-2]} {doc.extra}"
-    return [*cabecera, partes, *cuerpo, NOTA, CIERRE]
+    nota = NOTA_CONTRATO if doc.tipo == "contrato" else NOTA
+    return [*_cabecera(doc), partes, *cuerpo, nota, CIERRE]
 
 
 def _pdf(doc: Documento) -> bytes:
     parrafos = _paragrafos(doc)
+    lineas_cabecera = len(_cabecera(doc))
     pdf = FPDF(format="A4")
     pdf.set_creation_date(FECHA_FIJA)  # sin fecha de creación variable: los PDF salen idénticos cada vez
     pdf.set_title(doc.archivo.removesuffix(".pdf"))
     pdf.set_margins(22, 22, 22)
     pdf.add_page()
     for indice, parrafo in enumerate(parrafos):
-        cabecera = indice < (3 if doc.numero else 2)
+        cabecera = indice < lineas_cabecera
         pdf.set_font("Helvetica", "B" if cabecera else "", 12 if cabecera else 11)
         pdf.multi_cell(0, 6.5, parrafo, new_x="LMARGIN", new_y="NEXT", align="L" if cabecera else "J")
         pdf.ln(2.5)
@@ -609,7 +632,8 @@ async def cargar_expedientes(pool, ajustes) -> int:
 async def subir_como_sistema(pool, ajustes) -> int:
     """Guarda los PDF en la bandeja como `sistema`, con los grupos de su expediente esperado.
 
-    Si un PDF ya está subido por el sistema, no se vuelve a subir.
+    Si un PDF ya está subido por el sistema, no se vuelve a subir. Si se ha regenerado con
+    otro contenido, se sustituye, para que la evaluación lea siempre el texto actual.
     """
     from expedientes.gestor.repositorio import guardar_documento
     from expedientes.gestor.texto import extraer_texto
@@ -617,14 +641,19 @@ async def subir_como_sistema(pool, ajustes) -> int:
     grupos = _grupos(ajustes)
     subidos = 0
     for documento in DOCUMENTOS:
+        pdf = (CARPETA_DATOS / "pdf" / documento.archivo).read_bytes()
         async with pool.connection() as conexion:
             cursor = await conexion.execute(
-                "SELECT 1 FROM gestor.documentos WHERE nombre_archivo = %s AND subido_por = 'sistema'",
+                "SELECT pdf FROM gestor.documentos WHERE nombre_archivo = %s AND subido_por = 'sistema'",
                 (documento.archivo,),
             )
-            if await cursor.fetchone():
+            guardados = [bytes(fila["pdf"]) for fila in await cursor.fetchall()]
+            if guardados == [pdf]:
                 continue
-        pdf = (CARPETA_DATOS / "pdf" / documento.archivo).read_bytes()
+            await conexion.execute(
+                "DELETE FROM gestor.documentos WHERE nombre_archivo = %s AND subido_por = 'sistema'",
+                (documento.archivo,),
+            )
         await guardar_documento(
             pool, documento.archivo, pdf, extraer_texto(pdf), [grupos[documento.grupo]], "sistema"
         )
