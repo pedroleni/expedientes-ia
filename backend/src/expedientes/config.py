@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,6 +28,14 @@ class Ajustes(BaseSettings):
     modelo_llm: str = "qwen2.5:7b"
     modelo_embeddings: str = "nomic-embed-text"
     umbral_confianza: float = 0.9
+
+    # Proveedor de IA: Ollama en local o Azure OpenAI con identidad gestionada (sin claves)
+    proveedor_ia: Literal["ollama", "azure"] = "ollama"
+    azure_openai_endpoint: str = ""
+    azure_openai_api_version: str = "2024-10-21"
+    azure_openai_despliegue_chat: str = ""
+    azure_openai_despliegue_embeddings: str = ""
+    azure_client_id_identidad: str = ""
 
     @property
     def lista_cors(self) -> list[str]:

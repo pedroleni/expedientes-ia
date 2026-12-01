@@ -1,14 +1,25 @@
 """Proponedor con un modelo local de Ollama y salida estructurada."""
 
 import asyncio
+from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
+from langchain_openai import AzureChatOpenAI
 
 from expedientes.agente.modelos import Candidato, PropuestaLLM
-from expedientes.agente.puertos import ErrorLLM
+from expedientes.agente.puertos import ErrorLLM, Proponedor
+from expedientes.config import Ajustes
+from expedientes.ia_azure import ProveedorTokenAzure, crear_proveedor_token
 
-__all__ = ["ErrorLLM", "ProponedorOllama", "PROMPT_SISTEMA"]
+__all__ = [
+    "ErrorLLM",
+    "PROMPT_SISTEMA",
+    "ProponedorAzureOpenAI",
+    "ProponedorOllama",
+    "crear_proponedor",
+    "crear_proveedor_token",
+]
 
 # El texto se recorta para no desbordar el contexto del modelo.
 LIMITE_TEXTO = 6000
@@ -49,6 +60,18 @@ def _mensaje_usuario(texto: str, candidatos: list[Candidato]) -> str:
     )
 
 
+async def _proponer(cadena: Any, texto: str, candidatos: list[Candidato], timeout: float) -> PropuestaLLM:
+    """Llama a la cadena con el prompt común y convierte cualquier fallo en `ErrorLLM`."""
+    mensajes = [SystemMessage(PROMPT_SISTEMA), HumanMessage(_mensaje_usuario(texto, candidatos))]
+    try:
+        async with asyncio.timeout(timeout):
+            respuesta = await cadena.ainvoke(mensajes)
+        return PropuestaLLM.model_validate(respuesta)
+    except Exception as exc:
+        # Solo el tipo de error: el mensaje original puede incluir la salida del modelo.
+        raise ErrorLLM(type(exc).__name__) from None
+
+
 class ProponedorOllama:
     """Implementa el puerto `Proponedor` con ChatOllama a temperatura 0."""
 
@@ -64,11 +87,43 @@ class ProponedorOllama:
         self._cadena = chat.with_structured_output(PropuestaLLM, method="json_schema")
 
     async def proponer(self, texto: str, candidatos: list[Candidato]) -> PropuestaLLM:
-        mensajes = [SystemMessage(PROMPT_SISTEMA), HumanMessage(_mensaje_usuario(texto, candidatos))]
-        try:
-            async with asyncio.timeout(self._timeout):
-                respuesta = await self._cadena.ainvoke(mensajes)
-            return PropuestaLLM.model_validate(respuesta)
-        except Exception as exc:
-            # Solo el tipo de error: el mensaje original puede incluir la salida del modelo.
-            raise ErrorLLM(type(exc).__name__) from None
+        return await _proponer(self._cadena, texto, candidatos, self._timeout)
+
+
+class ProponedorAzureOpenAI:
+    """Implementa el puerto `Proponedor` con Azure OpenAI y un token de Entra (sin clave de API)."""
+
+    def __init__(
+        self,
+        endpoint: str,
+        despliegue: str,
+        api_version: str,
+        proveedor_token: ProveedorTokenAzure,
+        timeout: float = 90.0,
+    ):
+        self._timeout = timeout
+        chat = AzureChatOpenAI(
+            azure_endpoint=endpoint,
+            azure_deployment=despliegue,
+            api_version=api_version,
+            azure_ad_token_provider=proveedor_token,
+            temperature=0,
+            timeout=timeout,
+            max_retries=0,
+        )
+        self._cadena = chat.with_structured_output(PropuestaLLM, method="json_schema")
+
+    async def proponer(self, texto: str, candidatos: list[Candidato]) -> PropuestaLLM:
+        return await _proponer(self._cadena, texto, candidatos, self._timeout)
+
+
+def crear_proponedor(ajustes: Ajustes) -> Proponedor:
+    """Proponedor según `proveedor_ia`: Ollama en local o Azure OpenAI en Azure."""
+    if ajustes.proveedor_ia == "azure":
+        return ProponedorAzureOpenAI(
+            ajustes.azure_openai_endpoint,
+            ajustes.azure_openai_despliegue_chat,
+            ajustes.azure_openai_api_version,
+            crear_proveedor_token(ajustes),
+        )
+    return ProponedorOllama(ajustes.ollama_url, ajustes.modelo_llm)
