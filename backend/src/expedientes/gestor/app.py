@@ -27,6 +27,7 @@ from expedientes.db import nuevo_pool, preparar_esquema
 from expedientes.gestor import repositorio
 from expedientes.gestor.servidor_mcp import AMBITO_GESTIONAR, Embebedor, crear_servidor
 from expedientes.gestor.texto import CABECERA_PDF, extraer_texto
+from expedientes.ia_azure import comprobar_config_azure
 from expedientes.identidad.tokens_entra import Identidad, ValidadorEntra, dependencia_identidad
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,6 @@ logger = logging.getLogger(__name__)
 TAMANO_MAXIMO = 10 * 1024 * 1024
 # Lo que el multipart añade al archivo (cabeceras y separadores), con holgura.
 MARGEN_MULTIPART = 64 * 1024
-HOSTS_PERMITIDOS = ["gestor:8001", "localhost:8001", "127.0.0.1:8001"]
 NOMBRE_POR_DEFECTO = "documento.pdf"
 LONGITUD_MAXIMA_NOMBRE = 255
 
@@ -104,11 +104,14 @@ def crear_app(
         pool, embeber_consulta or embeber_consulta_ollama, validador=validador, ajustes=ajustes
     )
     app_mcp = servidor.streamable_http_app(
-        transport_security=TransportSecuritySettings(allowed_hosts=HOSTS_PERMITIDOS),
+        transport_security=TransportSecuritySettings(allowed_hosts=ajustes.lista_hosts_gestor),
     )
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
+        if ajustes.proveedor_ia == "azure":
+            # Las búsquedas embeben la consulta con Azure OpenAI: mejor fallar al arrancar.
+            comprobar_config_azure(ajustes)
         if pool_propio:
             await pool.open()
         try:

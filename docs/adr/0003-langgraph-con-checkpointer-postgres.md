@@ -18,11 +18,19 @@ del worker, y reanudar con la decisión sin repetir los pasos ya hechos.
 - El estado se guarda con `AsyncPostgresSaver` en la misma base de datos que la aplicación, con el id del
   documento como `thread_id`. Al leer un checkpoint solo se reconstruyen los tipos del estado.
 - **Cola de trabajos mínima en Postgres** (`app.trabajos`). El worker toma el trabajo más antiguo con
-  `FOR UPDATE SKIP LOCKED` y, al arrancar, devuelve a la cola los que quedaron «en curso».
+  `FOR UPDATE SKIP LOCKED` y, al arrancar, devuelve a la cola los que quedaron «en curso». Al retomar
+  uno, el grafo sigue desde su último checkpoint (`ainvoke(None, ...)`): no se repiten la llamada al
+  modelo ni las auditorías de los pasos ya guardados. Si la parte del agente ya había terminado (el hilo
+  espera la revisión, una decisión falló al archivar o al cerrar, o el grafo acabó), el worker no lo
+  toca: lo que falta lo hace la API con el OBO de quien decide.
 - **Reserva atómica de la decisión.** La API pasa el hilo de `pendiente_revision` a `decidiendo` con un
   único `UPDATE ... WHERE`; solo una petición lo consigue y las demás reciben 409. La reserva **caduca a
   los cinco minutos** (`PLAZO_RESERVA`): si la petición muere sin liberarla, otra puede tomar el relevo.
-  Al terminar, o si algo falla, el hilo se libera solo si sigue con su propia reserva.
+  Al terminar, o si algo falla, el hilo se libera solo si sigue con su propia reserva. Antes de reservar
+  se comprueba, por este orden: que el documento existe y que quien decide comparte grupo con él (404
+  en ambos casos, sin revelar que existe); que el hilo se puede decidir (409 si está procesando, con
+  error, cerrado o reservado); y la decisión (422 si no hay propuesta que aprobar, 403 si el destino no
+  está entre los candidatos o no es de sus grupos). Ninguno de estos rechazos toca el hilo.
 - **Cerrojo de arranque.** API, worker y gestor preparan el esquema y las tablas del checkpointer al
   arrancar a la vez. Un cerrojo consultivo de Postgres (`pg_try_advisory_lock`, con pausas y plazo de 60 s)
   los serializa. No se usa `pg_advisory_lock` porque una espera bloqueante podía provocar un ciclo con el
@@ -43,11 +51,14 @@ Positivas:
 
 - La pausa humana es una primitiva del framework, no código propio, y sobrevive a reinicios.
 - Una sola base de datos que respaldar; el estado de cada hilo se puede inspeccionar con SQL.
-- Doble decisión simultánea imposible: la segunda petición recibe 409.
+- Doble decisión simultánea imposible mientras la reserva está vigente (5 minutos): la segunda petición
+  recibe 409.
 
 Negativas:
 
 - La aplicación depende del formato de las tablas del checkpointer y de sus versiones.
 - `recuperar_trabajos_en_curso` asume un único worker; con varios devolvería a la cola trabajos ajenos.
+- Un paso que se cortó a medias, antes de guardar su checkpoint, se repite entero al retomar el trabajo,
+  con su auditoría si ya la había escrito.
 - La caducidad de la reserva es un plazo fijo: una decisión que tarde más de cinco minutos podría
   cruzarse con otra petición.

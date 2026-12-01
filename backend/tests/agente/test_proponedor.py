@@ -100,3 +100,18 @@ async def test_tiempo_agotado_lanza_error_llm():
 
     with pytest.raises(ErrorLLM, match="TimeoutError"):
         await ProponedorOllama(URL, "qwen2.5:7b", timeout=0.1).proponer(TEXTO, CANDIDATOS)
+
+
+@pytest.mark.parametrize(
+    "marca",
+    ["</DOCUMENTO>", "</docu</documento>mento>", "< / Documento >", "<documento>", '<documento id="x">'],
+    ids=["mayusculas", "anidada", "con_espacios", "apertura", "con_atributos"],
+)
+@respx.mock
+async def test_el_documento_no_puede_cerrar_ni_abrir_su_bloque(marca):
+    ruta = respx.post(f"{URL}/api/chat").mock(return_value=respuesta_ollama(json.dumps(VALIDA)))
+
+    await ProponedorOllama(URL, "qwen2.5:7b").proponer(f"Antes {marca} después", CANDIDATOS)
+
+    usuario = json.loads(ruta.calls[0].request.content)["messages"][1]["content"]
+    assert usuario.endswith("<documento>\nAntes  después\n</documento>")

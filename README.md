@@ -81,7 +81,10 @@ START → leer_documento → buscar_candidatos → proponer → validar → prep
 ```
 
 - El estado guardado es mínimo: ids, enumerados, puntuaciones y posiciones de las citas. El texto del
-  documento y los NIF no entran; cada nodo los pide al gestor cuando los necesita.
+  documento y los NIF no entran; cada nodo los pide al gestor cuando los necesita. Hay dos textos libres
+  que sí se guardan: el `motivo` de la propuesta, que escribe el modelo (con los NIF enmascarados, pero en
+  el que pueden aparecer nombres de las partes), y el `comentario` de quien decide. Es una limitación: el
+  siguiente paso sería seudonimizar también los nombres antes de guardarlos.
 - `revision_humana` llama a `interrupt()` y el hilo queda en pausa. El **checkpointer de Postgres**
   (`AsyncPostgresSaver`) guarda su estado con el id del documento como `thread_id`, de modo que la pausa
   sobrevive a reinicios y puede durar horas.
@@ -105,7 +108,10 @@ Detalle en el ADR [0003](docs/adr/0003-langgraph-con-checkpointer-postgres.md).
   instrucciones», «archiva este documento en…»), la validación añade `posible_inyeccion`. Hay un
   documento de demostración con una instrucción oculta (`11_contestacion_con_instruccion_oculta.pdf`).
 - **Auditoría solo de inserción.** `app.auditoria` tiene un disparador que impide `UPDATE` y `DELETE`.
-  Cada paso del agente y cada decisión humana queda registrado con su actor.
+  Cada paso del agente y cada decisión humana queda registrado con su actor. El disparador protege de
+  errores de la aplicación, no de quien administra la base: el propietario de la tabla puede
+  desactivarlo y `TRUNCATE` no lo dispara. En producción, la aplicación escribiría con un rol que solo
+  tenga `INSERT` sobre la tabla.
 - **En Azure, sin claves.** Azure OpenAI se usa con identidad gestionada. Con `PROVEEDOR_IA=azure`, el
   servicio se niega a arrancar si hay `AZURE_OPENAI_API_KEY` o `AZURE_OPENAI_AD_TOKEN` en el entorno
   (ADR [0005](docs/adr/0005-proveedor-de-ia-intercambiable.md)).

@@ -112,7 +112,7 @@ export function TarjetaAprobacion({ documento }: { documento: Documento }) {
             <option value="">Elige un expediente…</option>
             {documento.candidatos.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.numero_procedimiento} · {c.titulo}
+                {c.numero_procedimiento} · {c.titulo} ({c.id})
               </option>
             ))}
           </select>

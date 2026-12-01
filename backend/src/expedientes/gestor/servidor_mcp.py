@@ -35,7 +35,6 @@ from expedientes.identidad.tokens_entra import ErrorToken, ValidadorEntra
 logger = logging.getLogger(__name__)
 
 NOMBRE_SERVIDOR = "gestor-documental"
-URL_RECURSO = "http://gestor:8001/mcp"
 ROL_LEER = "Documentos.Leer"
 AMBITO_GESTIONAR = "Documentos.Gestionar"
 PERMISO_DENEGADO = "permiso_denegado"
@@ -192,7 +191,7 @@ def crear_servidor(
         token_verifier=VerificadorEntra(validador, ajustes.api_client_id),
         auth=AuthSettings(
             issuer_url=validador.emisor,
-            resource_server_url=URL_RECURSO,
+            resource_server_url=ajustes.gestor_url_recurso,
             required_scopes=None,
             # El `aud` de Entra es el client id del gestor, no esta URL: la audiencia
             # ya la comprueba `ValidadorEntra`.

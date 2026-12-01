@@ -1,12 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MsalProvider } from "@azure/msal-react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { crearClienteConsultas } from "./api/consultas";
 import { iniciarMsal, pca } from "./auth/msal";
 import { App } from "./App";
 import "./estilos.css";
 
-const clienteConsultas = new QueryClient();
+const clienteConsultas = crearClienteConsultas();
 
 async function arrancar() {
   await iniciarMsal();

@@ -1,6 +1,7 @@
 """Proponedor con un modelo local de Ollama y salida estructurada."""
 
 import asyncio
+import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -24,6 +25,8 @@ __all__ = [
 # El texto se recorta para no desbordar el contexto del modelo.
 LIMITE_TEXTO = 6000
 CONTEXTO_MODELO = 8192
+# Marcas de apertura o cierre del bloque del documento, con espacios, mayúsculas o atributos.
+MARCA_DOCUMENTO = re.compile(r"<\s*/?\s*documento[^>]*>", flags=re.IGNORECASE)
 
 PROMPT_SISTEMA = """\
 Eres un asistente de archivo de un despacho de abogados. Propones en qué expediente se archiva \
@@ -44,6 +47,17 @@ que apoyen la elección. No cites fragmentos que contengan [NIF].
 - Responde solo con el JSON pedido."""
 
 
+def _sin_marcas(texto: str) -> str:
+    """Quita las marcas del bloque para que el documento no pueda «salirse» de él.
+
+    Se repite hasta que no queda ninguna: al quitar una marca escondida dentro de otra
+    (`</docu</documento>mento>`) puede aparecer una nueva.
+    """
+    while (limpio := MARCA_DOCUMENTO.sub("", texto)) != texto:
+        texto = limpio
+    return texto
+
+
 def _mensaje_usuario(texto: str, candidatos: list[Candidato]) -> str:
     if candidatos:
         lineas = [
@@ -51,8 +65,7 @@ def _mensaje_usuario(texto: str, candidatos: list[Candidato]) -> str:
         ]
     else:
         lineas = ["(no hay candidatos: devuelve expediente_id null)"]
-    # Se neutraliza la marca de cierre para que el documento no pueda «salirse» de su bloque.
-    documento = texto[:LIMITE_TEXTO].replace("</documento>", "")
+    documento = _sin_marcas(texto[:LIMITE_TEXTO])
     return (
         "Candidatos:\n" + "\n".join(lineas) + "\n\n"
         "Documento, entre las marcas <documento> y </documento>:\n"

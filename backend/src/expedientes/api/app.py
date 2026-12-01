@@ -266,24 +266,41 @@ def _registrar_rutas(app: FastAPI) -> None:
     ) -> DocumentoVista:
         """Reanuda el grafo con la decisión y el OBO de quien decide.
 
-        Reserva el hilo con un `UPDATE … WHERE estado = 'pendiente_revision'` atómico y corto:
-        solo una petición lo consigue (las demás reciben 409). No se reanuda dentro de una
-        transacción, porque los nodos del grafo escriben en `app.hilos` con otras conexiones.
-        Si algo falla, el hilo vuelve a `pendiente_revision`. Si la petición muere sin
-        liberarlo, la reserva caduca a los cinco minutos y otra puede tomar el relevo.
+        Se comprueba en este orden, sin tocar el hilo hasta el último paso:
+
+        1. Si el documento no existe, 404.
+        2. Si quien decide no comparte grupo con el hilo, 404, igual que al verlo: no se
+           revela que existe.
+        3. Si el hilo no se puede decidir (procesando, con error, ya cerrado o reservado), 409.
+        4. Si no hay propuesta que aprobar, 422; si el expediente de destino no está entre los
+           candidatos o no es de sus grupos, 403.
+        5. Se reserva el hilo con un `UPDATE … WHERE estado = 'pendiente_revision'` atómico y
+           corto: solo una petición lo consigue (las demás reciben 409).
+
+        Los permisos se repiten sobre la fila reservada, por si el hilo cambió entre la lectura
+        y la reserva. No se reanuda dentro de una transacción, porque los nodos del grafo
+        escriben en `app.hilos` con otras conexiones. Si algo falla, el hilo vuelve a
+        `pendiente_revision`. Si la petición muere sin liberarlo, la reserva caduca a los cinco
+        minutos y otra puede tomar el relevo.
         """
         _comprobar_cuerpo(cuerpo)
-        identificador = _uuid_o_404(documento_id)
-        hilo = await _reservar(recursos.pool, identificador)
-        if hilo is None:
+        hilo = await _leer_hilo(recursos.pool, documento_id)
+        identificador = hilo["documento_id"]
+        if not _comparte_grupo(identidad, hilo):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, MENSAJE_NO_ENCONTRADO)
+        if not hilo["decidible"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, MENSAJE_NO_PENDIENTE)
+        _decision_permitida(cuerpo, hilo, identidad)
+        reservado = await _reservar(recursos.pool, identificador)
+        if reservado is None:
             raise HTTPException(status.HTTP_409_CONFLICT, MENSAJE_NO_PENDIENTE)
         try:
-            decision = _decision_permitida(cuerpo, hilo, identidad)
+            decision = _decision_permitida(cuerpo, reservado, identidad)
             obo = await _pedir_obo(recursos, token)
             await _reanudar(recursos, identificador, decision, obo)
         finally:
             # No hace nada si el grafo ya cerró el hilo o si otra petición tomó el relevo.
-            await _liberar(recursos.pool, identificador, hilo["actualizado"])
+            await _liberar(recursos.pool, identificador, reservado["actualizado"])
         hilo = await _leer_hilo(recursos.pool, identificador)
         try:
             texto, candidatos = await _contenido_del_gestor(recursos, hilo, obo)

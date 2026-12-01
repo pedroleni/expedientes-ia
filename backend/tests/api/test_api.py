@@ -17,9 +17,11 @@ import pytest
 import respx
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPAuthorizationCredentials
+from psycopg.types.json import Jsonb
 
 from expedientes.agente.grafo import construir_grafo, preparar_checkpointer
 from expedientes.agente.puertos import ErrorLLM
+from expedientes.api import app as modulo_api
 from expedientes.api.app import Recursos, _liberar, _reservar, crear_app, identidad_actual
 from expedientes.identidad import AMBITO_API, ErrorToken, Identidad, ValidadorEntra, esquema_bearer
 from expedientes.worker import procesar_siguiente
@@ -635,35 +637,132 @@ async def test_decisiones_simultaneas_solo_gana_una(entorno):
     assert len(entorno.gestor.archivados) == 1
 
 
-async def test_decision_de_otro_grupo_403(entorno):
-    documento_id = await entorno.subir_y_procesar()
+async def _actualizado(pool, documento_id: str):
+    return (await _fila(pool, "SELECT actualizado FROM app.hilos WHERE documento_id = %s", documento_id))[
+        "actualizado"
+    ]
 
+
+async def _anadir_candidato_laboral(pool, documento_id: str) -> None:
+    """Añade al hilo un candidato del grupo laboral: así Luis comparte grupo con el documento."""
+    candidato = {"id": "EXP-005", "grupo": GRUPO_LABORAL, "puntuacion": 0.3}
+    async with pool.connection() as conexion:
+        await conexion.execute(
+            "UPDATE app.hilos SET candidatos = candidatos || %s WHERE documento_id = %s",
+            (Jsonb([candidato]), documento_id),
+        )
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        {"accion": "aprobar"},
+        {"accion": "corregir", "expediente_id": "EXP-002"},
+        {"accion": "rechazar", "comentario": "No es nuestro"},
+    ],
+    ids=["aprobar", "corregir", "rechazar"],
+)
+async def test_decision_sin_grupo_comun_404_sin_tocar_el_hilo(entorno, cuerpo):
+    documento_id = await entorno.subir_y_procesar()
+    antes = await _actualizado(entorno.pool, documento_id)
+
+    respuesta = await entorno.decidir(documento_id, cuerpo, "tok-luis")
+
+    # Lo mismo que al pedir el documento: no se revela que existe.
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {"detail": "Documento no encontrado"}
+    # Ni se reserva ni se pide el OBO de Luis.
+    assert await _actualizado(entorno.pool, documento_id) == antes
+    assert await _estado_hilo(entorno.pool, documento_id) == "pendiente_revision"
+    assert entorno.tokens.pedidos == ["tok-ana"]
+    assert entorno.gestor.archivados == []
+
+
+async def test_decision_en_expediente_de_otro_grupo_403_sin_reservar(entorno):
+    documento_id = await entorno.subir_y_procesar()
+    await _anadir_candidato_laboral(entorno.pool, documento_id)
+    antes = await _actualizado(entorno.pool, documento_id)
+
+    # Luis comparte grupo con el documento, pero el expediente propuesto es mercantil.
     respuesta = await entorno.decidir(documento_id, {"accion": "aprobar"}, "tok-luis")
 
     assert respuesta.status_code == 403
     assert respuesta.json() == {"detail": "El expediente no es de tus grupos"}
     assert entorno.gestor.archivados == []
-    # La reserva se deshace: el documento sigue esperando a alguien de su grupo.
+    assert await _actualizado(entorno.pool, documento_id) == antes
     assert await _estado_hilo(entorno.pool, documento_id) == "pendiente_revision"
     assert entorno.tokens.pedidos == ["tok-ana"]
 
 
-@pytest.mark.parametrize(
-    ("cuerpo", "detalle"),
-    [
-        ({"accion": "corregir", "expediente_id": "EXP-999"}, "El expediente no está entre los candidatos"),
-        ({"accion": "rechazar", "comentario": "No"}, "El documento no es de tus grupos"),
-    ],
-    ids=["corregir_fuera_de_candidatos", "rechazar_ajeno"],
-)
-async def test_decision_sin_permiso_403(entorno, cuerpo, detalle):
+async def _subir_en_estado(entorno, estado: str) -> str:
+    """Documento de Ana en `estado`: sin procesar, o procesado y luego llevado a ese estado."""
+    if estado == "procesando":
+        respuesta = await entorno.subir()
+        assert respuesta.status_code == 201, respuesta.text
+        return respuesta.json()["documento_id"]
     documento_id = await entorno.subir_y_procesar()
-    token = "tok-luis" if cuerpo["accion"] == "rechazar" else "tok-ana"
+    async with entorno.pool.connection() as conexion:
+        await conexion.execute(
+            "UPDATE app.hilos SET estado = %s WHERE documento_id = %s", (estado, documento_id)
+        )
+    return documento_id
 
-    respuesta = await entorno.decidir(documento_id, cuerpo, token)
+
+@pytest.mark.parametrize(
+    ("estado", "cuerpo"),
+    [
+        ("procesando", {"accion": "aprobar"}),
+        ("procesando", {"accion": "corregir", "expediente_id": "EXP-002"}),
+        ("error", {"accion": "corregir", "expediente_id": "EXP-999"}),
+        ("rechazado", {"accion": "aprobar"}),
+    ],
+    ids=["procesando_aprobar", "procesando_corregir", "error_fuera_de_candidatos", "rechazado_aprobar"],
+)
+async def test_decision_de_un_hilo_no_decidible_409_sin_tocarlo(entorno, estado, cuerpo):
+    documento_id = await _subir_en_estado(entorno, estado)
+    antes = await _actualizado(entorno.pool, documento_id)
+
+    respuesta = await entorno.decidir(documento_id, cuerpo)
+
+    # Ni el 422 de «sin propuesta» ni el 403 de permisos: el documento ya no se puede decidir.
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {"detail": "El documento ya no está pendiente"}
+    assert await _actualizado(entorno.pool, documento_id) == antes
+    assert await _estado_hilo(entorno.pool, documento_id) == estado
+    assert entorno.gestor.archivados == []
+
+
+async def test_decision_fuera_de_candidatos_403_sin_reservar(entorno):
+    documento_id = await entorno.subir_y_procesar()
+    antes = await _actualizado(entorno.pool, documento_id)
+
+    respuesta = await entorno.decidir(documento_id, {"accion": "corregir", "expediente_id": "EXP-999"})
 
     assert respuesta.status_code == 403
-    assert respuesta.json() == {"detail": detalle}
+    assert respuesta.json() == {"detail": "El expediente no está entre los candidatos"}
+    assert await _actualizado(entorno.pool, documento_id) == antes
+    assert await _estado_hilo(entorno.pool, documento_id) == "pendiente_revision"
+
+
+async def test_permisos_se_repiten_sobre_el_hilo_reservado(entorno, monkeypatch):
+    # El hilo cambia entre la comprobación y la reserva: cuenta lo que hay al reservarlo.
+    documento_id = await entorno.subir_y_procesar()
+    reservar = modulo_api._reservar
+
+    async def reservar_tras_un_cambio(pool, identificador):
+        async with pool.connection() as conexion:
+            await conexion.execute(
+                "UPDATE app.hilos SET candidatos = '[]' WHERE documento_id = %s", (identificador,)
+            )
+        return await reservar(pool, identificador)
+
+    monkeypatch.setattr(modulo_api, "_reservar", reservar_tras_un_cambio)
+
+    respuesta = await entorno.decidir(documento_id, {"accion": "corregir", "expediente_id": "EXP-002"})
+
+    assert respuesta.status_code == 403
+    assert respuesta.json() == {"detail": "El expediente no está entre los candidatos"}
+    assert entorno.gestor.archivados == []
     assert await _estado_hilo(entorno.pool, documento_id) == "pendiente_revision"
 
 
@@ -764,10 +863,11 @@ async def test_sin_obo_al_decidir_502_y_vuelve_a_pendiente(entorno):
     assert entorno.gestor.archivados == []
 
 
-async def test_decision_de_documento_inexistente_409(entorno):
+async def test_decision_de_documento_inexistente_404(entorno):
     respuesta = await entorno.decidir(str(uuid.uuid4()), {"accion": "aprobar"})
 
-    assert respuesta.status_code == 409
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {"detail": "Documento no encontrado"}
 
 
 # --- Errores en español y logs ------------------------------------------------------------
