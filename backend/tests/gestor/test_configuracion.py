@@ -82,6 +82,7 @@ async def test_con_ollama_no_se_comprueba_azure(nueva_app, monkeypatch):
 
 def test_hosts_permitidos_por_defecto_y_separados_por_comas(monkeypatch):
     monkeypatch.delenv("GESTOR_HOSTS_PERMITIDOS", raising=False)
+    monkeypatch.delenv("GESTOR_URL_RECURSO", raising=False)
     por_defecto = Ajustes(_env_file=None)
     assert por_defecto.lista_hosts_gestor == ["gestor:8001", "localhost:8001", "127.0.0.1:8001"]
     assert por_defecto.gestor_url_recurso == "http://gestor:8001/mcp"

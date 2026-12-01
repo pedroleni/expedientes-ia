@@ -64,6 +64,8 @@ LIMITE_CONSULTA = 2000
 TIPOS_DEL_ESTADO = (RefCandidato, Propuesta, Tramo, Validacion, Decision)
 # Nodos donde se queda un hilo si falla después de recibir la decisión.
 NODOS_TRAS_DECISION = (("archivar_con_obo",), ("cerrar_rechazado",))
+# Puntos en que la parte del agente ya terminó: lo que falta lo decide una persona por la API.
+NODOS_DE_LA_PERSONA = (("revision_humana",), *NODOS_TRAS_DECISION)
 
 
 class Estado(TypedDict):

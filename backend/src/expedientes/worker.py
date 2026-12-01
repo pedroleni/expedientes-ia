@@ -12,7 +12,7 @@ import signal
 from langgraph.graph.state import CompiledStateGraph
 from psycopg_pool import AsyncConnectionPool
 
-from expedientes.agente.grafo import ACTOR_AGENTE, Contexto, construir_grafo
+from expedientes.agente.grafo import ACTOR_AGENTE, NODOS_DE_LA_PERSONA, Contexto, construir_grafo
 from expedientes.arranque import construir_servicios, preparar_persistencia
 from expedientes.config import obtener_ajustes
 from expedientes.db import crear_pool_checkpointer
@@ -83,18 +83,20 @@ async def _ejecutar_grafo(grafo: CompiledStateGraph, documento_id: str) -> None:
 
     Si el trabajo se relanza (un worker se cayó a mitad), el grafo sigue desde su último
     checkpoint: no se repiten la llamada al modelo ni las auditorías de los pasos hechos.
-    Si ya había terminado (alguien decidió entre medias), no se vuelve a abrir.
+    Si la parte del agente ya había terminado (el hilo espera a una persona, una decisión
+    falló al archivar o al cerrar, o el grafo acabó), no se toca: eso lo hace `reanudar`
+    desde la API, con el OBO de quien decide.
     """
     config = {"configurable": {"thread_id": documento_id}}
     # El agente trabaja con su propio token: el contexto va sin OBO.
     contexto = Contexto()
     estado = await grafo.aget_state(config)
-    if estado.next:
-        await grafo.ainvoke(None, config, context=contexto)
-    elif not estado.values:
+    if not estado.next and not estado.values:
         await grafo.ainvoke({"documento_id": documento_id}, config, context=contexto)
+    elif estado.next and estado.next not in NODOS_DE_LA_PERSONA:
+        await grafo.ainvoke(None, config, context=contexto)
     else:
-        logger.info("Documento %s: su grafo ya había terminado", documento_id)
+        logger.info("Documento %s: la parte del agente ya había terminado", documento_id)
 
 
 async def _marcar_error(

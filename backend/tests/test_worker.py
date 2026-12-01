@@ -8,6 +8,8 @@ import uuid
 import pytest
 
 from expedientes.agente.grafo import construir_grafo, preparar_checkpointer, reanudar
+from expedientes.agente.modelos import Decision
+from expedientes.agente.puertos import PermisoDenegado
 from expedientes.db import aplicar_esquema, crear_pool_checkpointer
 from expedientes.worker import bucle_de_trabajo, procesar_siguiente, recuperar_trabajos_en_curso
 from tests.agente.falsos import (
@@ -271,3 +273,58 @@ async def test_trabajo_relanzado_de_un_grafo_terminado_no_lo_reabre(pool, grafo_
     assert await _pasos_auditados(pool, documento_id) == pasos
     hilo = await _fila(pool, "SELECT estado FROM app.hilos WHERE documento_id = %s", documento_id)
     assert hilo == {"estado": "archivado"}
+
+
+async def _relanzar_sin_tocar_la_decision(pool, grafo_con, documento_id: str, nodo: str) -> None:
+    """Relanza el trabajo de un hilo parado en `nodo` y comprueba que el worker no lo toca."""
+    config = {"configurable": {"thread_id": documento_id}}
+    pasos = await _pasos_auditados(pool, documento_id)
+    await _devolver_a_la_cola(pool, documento_id)
+    gestor = GestorFalso()
+    proponedor = ProponedorFalso(PROPUESTA_BUENA)
+    grafo = grafo_con(gestor, proponedor)
+
+    assert await procesar_siguiente(pool, grafo) is True
+
+    # La parte del agente ya había terminado: lo que falta lo hace `reanudar` desde la API.
+    assert gestor.llamadas == []
+    assert proponedor.textos == []
+    assert await _pasos_auditados(pool, documento_id) == pasos
+    assert (await grafo.aget_state(config)).next == (nodo,)
+    hilo = await _fila(pool, "SELECT estado FROM app.hilos WHERE documento_id = %s", documento_id)
+    assert hilo == {"estado": "pendiente_revision"}
+    trabajo = await _fila(
+        pool, "SELECT estado, error FROM app.trabajos WHERE documento_id = %s", documento_id
+    )
+    assert trabajo == {"estado": "hecho", "error": None}
+
+
+async def test_trabajo_relanzado_tras_un_archivo_denegado_no_lo_completa(pool, grafo_con):
+    documento_id = await _encolar(pool)
+    grafo = grafo_con(GestorFalso(denegar=frozenset({"EXP-001"})))
+    await procesar_siguiente(pool, grafo)
+    decision = {
+        "accion": "aprobar",
+        "expediente_id": None,
+        "tipo_documento": None,
+        "comentario": None,
+        "decidido_por": "oid-ana",
+    }
+    # El gestor deniega el archivo: el hilo se queda en `archivar_con_obo` y la API lo deja pendiente.
+    with pytest.raises(PermisoDenegado):
+        await reanudar(grafo, documento_id, decision, "tok-obo")
+
+    await _relanzar_sin_tocar_la_decision(pool, grafo_con, documento_id, "archivar_con_obo")
+
+
+async def test_trabajo_relanzado_tras_un_rechazo_fallido_no_lo_completa(pool, grafo_con):
+    documento_id = await _encolar(pool)
+    grafo = grafo_con()
+    await procesar_siguiente(pool, grafo)
+    # Un rechazo que se recibió pero no llegó a cerrarse deja el hilo en `cerrar_rechazado`.
+    rechazo = Decision(accion="rechazar", comentario="No es nuestro", decidido_por="oid-ana")
+    await grafo.aupdate_state(
+        {"configurable": {"thread_id": documento_id}}, {"decision": rechazo}, as_node="revision_humana"
+    )
+
+    await _relanzar_sin_tocar_la_decision(pool, grafo_con, documento_id, "cerrar_rechazado")

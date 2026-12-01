@@ -271,8 +271,10 @@ def _registrar_rutas(app: FastAPI) -> None:
         1. Si el documento no existe, 404.
         2. Si quien decide no comparte grupo con el hilo, 404, igual que al verlo: no se
            revela que existe.
-        3. Si el expediente de destino no es de sus grupos o no está entre los candidatos, 403.
-        4. Se reserva el hilo con un `UPDATE … WHERE estado = 'pendiente_revision'` atómico y
+        3. Si el hilo no se puede decidir (procesando, con error, ya cerrado o reservado), 409.
+        4. Si no hay propuesta que aprobar, 422; si el expediente de destino no está entre los
+           candidatos o no es de sus grupos, 403.
+        5. Se reserva el hilo con un `UPDATE … WHERE estado = 'pendiente_revision'` atómico y
            corto: solo una petición lo consigue (las demás reciben 409).
 
         Los permisos se repiten sobre la fila reservada, por si el hilo cambió entre la lectura
@@ -286,6 +288,8 @@ def _registrar_rutas(app: FastAPI) -> None:
         identificador = hilo["documento_id"]
         if not _comparte_grupo(identidad, hilo):
             raise HTTPException(status.HTTP_404_NOT_FOUND, MENSAJE_NO_ENCONTRADO)
+        if not hilo["decidible"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, MENSAJE_NO_PENDIENTE)
         _decision_permitida(cuerpo, hilo, identidad)
         reservado = await _reservar(recursos.pool, identificador)
         if reservado is None:

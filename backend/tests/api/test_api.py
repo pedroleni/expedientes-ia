@@ -694,6 +694,44 @@ async def test_decision_en_expediente_de_otro_grupo_403_sin_reservar(entorno):
     assert entorno.tokens.pedidos == ["tok-ana"]
 
 
+async def _subir_en_estado(entorno, estado: str) -> str:
+    """Documento de Ana en `estado`: sin procesar, o procesado y luego llevado a ese estado."""
+    if estado == "procesando":
+        respuesta = await entorno.subir()
+        assert respuesta.status_code == 201, respuesta.text
+        return respuesta.json()["documento_id"]
+    documento_id = await entorno.subir_y_procesar()
+    async with entorno.pool.connection() as conexion:
+        await conexion.execute(
+            "UPDATE app.hilos SET estado = %s WHERE documento_id = %s", (estado, documento_id)
+        )
+    return documento_id
+
+
+@pytest.mark.parametrize(
+    ("estado", "cuerpo"),
+    [
+        ("procesando", {"accion": "aprobar"}),
+        ("procesando", {"accion": "corregir", "expediente_id": "EXP-002"}),
+        ("error", {"accion": "corregir", "expediente_id": "EXP-999"}),
+        ("rechazado", {"accion": "aprobar"}),
+    ],
+    ids=["procesando_aprobar", "procesando_corregir", "error_fuera_de_candidatos", "rechazado_aprobar"],
+)
+async def test_decision_de_un_hilo_no_decidible_409_sin_tocarlo(entorno, estado, cuerpo):
+    documento_id = await _subir_en_estado(entorno, estado)
+    antes = await _actualizado(entorno.pool, documento_id)
+
+    respuesta = await entorno.decidir(documento_id, cuerpo)
+
+    # Ni el 422 de «sin propuesta» ni el 403 de permisos: el documento ya no se puede decidir.
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {"detail": "El documento ya no está pendiente"}
+    assert await _actualizado(entorno.pool, documento_id) == antes
+    assert await _estado_hilo(entorno.pool, documento_id) == estado
+    assert entorno.gestor.archivados == []
+
+
 async def test_decision_fuera_de_candidatos_403_sin_reservar(entorno):
     documento_id = await entorno.subir_y_procesar()
     antes = await _actualizado(entorno.pool, documento_id)
