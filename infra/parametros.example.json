@@ -26,6 +26,9 @@
     "modeloEmbeddings": {
       "value": { "nombre": "text-embedding-3-small", "version": "1", "sku": "DataZoneStandard", "capacidad": 10 }
     },
+    "modeloJuez": {
+      "value": { "nombre": "gpt-4.1", "version": "2025-04-14", "sku": "Standard", "capacidad": 30 }
+    },
     "azureOpenaiApiVersion": { "value": "2024-10-21" }
   }
 }

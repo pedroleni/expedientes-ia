@@ -3,15 +3,20 @@
 #
 #   1. Infraestructura con infra/main.bicep: identidad gestionada id-expedientes y sus roles,
 #      registro de contenedores, Key Vault con los secretos, PostgreSQL, Azure OpenAI sin
-#      claves, entorno de Container Apps, Static Web App y presupuesto mensual con avisos.
-#   2. Imagen del backend, construida en la nube con `az acr build` desde backend/.
-#   3. Container Apps con esa imagen: gestor (ingress interno), api (externo) y worker.
-#   4. Redirect URI de la web en la SPA expedientes-web de Entra ID (localhost se queda).
-#   5. Web: build con VITE_API_URL apuntando a la API y subida a la Static Web App.
-#   6. Expedientes de demo, cargados desde este equipo con una regla temporal en el
+#      claves (chat, embeddings y el juez), entorno de Container Apps, Static Web App y
+#      presupuesto mensual con avisos.
+#   2. Evaluación con el juez LLM, la puerta del despliegue: evaluar.py --juez con el código que
+#      se va a desplegar y la Azure OpenAI recién aplicada (gpt-4.1 juzga a gpt-4.1-mini), sobre
+#      una base de evaluación en el Postgres local. Si no pasa la puerta, para sin desplegar más.
+#   3. Imagen del backend, construida en la nube con `az acr build` desde backend/.
+#   4. Container Apps con esa imagen: gestor (ingress interno), api (externo) y worker.
+#   5. Redirect URI de la web en la SPA expedientes-web de Entra ID (localhost se queda).
+#   6. Web: build con VITE_API_URL apuntando a la API y subida a la Static Web App.
+#   7. Expedientes de demo, cargados desde este equipo con una regla temporal en el
 #      cortafuegos de Postgres que se quita al acabar (CARGAR_DATOS=0 para saltarlo).
 #
-# Al final escribe las URL en infra/urls-despliegue.env (sin secretos y fuera de git).
+# Al final escribe las URL y el estado de la evaluación en infra/urls-despliegue.env (sin secretos
+# y fuera de git).
 #
 # Es idempotente: crea lo que falta y actualiza lo demás. La contraseña de Postgres se genera la
 # primera vez; después se reutiliza la que guarda Key Vault.
@@ -23,7 +28,12 @@
 # los usa.
 #
 # Requisitos: `az login` en la suscripción y el tenant del .env, jq, openssl, curl, git, npm,
-# uv y, en un Mac sin Rosetta, Docker (el cliente de despliegue de Static Web Apps es x64).
+# uv, el Postgres local de Docker en localhost:5433 para la evaluación (`docker compose up -d
+# postgres`) y, en un Mac sin Rosetta, Docker (el cliente de despliegue de Static Web Apps es x64).
+#
+# Si la red anuncia IPv6 pero no lo enruta, az y Python se cuelgan al conectar con Entra ID: se
+# arregla poniendo delante, en PATH y en PYTHONPATH, una carpeta con un `az` y un sitecustomize.py
+# que fuercen IPv4 (docs/13-despliegue-en-azure.md).
 #
 # Variables opcionales:
 #   GRUPO          grupo de recursos (por defecto, rg-expedientes-demo)
@@ -34,6 +44,12 @@
 #   SUSCRIPCION    nombre de la suscripción esperada (por defecto, «Azure subscription 1»)
 #   ORIGEN_ENV     .env con los ids de Entra y el secreto de la API (por defecto, <repo>/.env)
 #   CARGAR_DATOS   1 (por defecto) carga los expedientes de demo; 0 no los carga
+#   SOLO_EVALUAR   1: ensayo de la puerta. Evalúa contra la Azure OpenAI ya desplegada y termina,
+#                  sin aplicar la plantilla ni desplegar nada
+#   SALTAR_EVALUACION  1: despliega sin la evaluación (salida de emergencia). Avisa en rojo y
+#                  queda como EVALUACION=saltada en infra/urls-despliegue.env
+#   JUEZ_UMBRAL_JUSTIFICADOS, JUEZ_MAX_DATOS_PERSONALES, JUEZ_UMBRAL_CONCORDANCIA y
+#   JUEZ_MIN_PARES umbrales de la puerta; evaluar.py los lee del entorno (ver .env.example)
 
 set -euo pipefail
 
@@ -43,7 +59,16 @@ RAIZ="$(cd "$DIR_SCRIPTS/.." && pwd)"
 . "$DIR_SCRIPTS/lib-azure.sh"
 
 CARGAR_DATOS="${CARGAR_DATOS:-1}"
+SOLO_EVALUAR="${SOLO_EVALUAR:-0}"
+SALTAR_EVALUACION="${SALTAR_EVALUACION:-0}"
 PLANTILLA="$RAIZ/infra/main.bicep"
+# Nombre del despliegue del módulo de Azure OpenAI en main.bicep: la evaluación lee sus salidas.
+DESPLIEGUE_OPENAI="openai"
+# La evaluación usa el Postgres local de Docker, en una base propia del modelo de Azure: sus
+# embeddings no se pueden mezclar con los de Ollama que usa expedientes_eval (make evals).
+URL_BASE_EVALUACION="postgresql://expedientes:expedientes@localhost:5433/expedientes_eval_azure"
+RESULTADO_EVALUACION="$RAIZ/evaluaciones/resultado-azure.json"
+ESTADO_EVALUACION="sin_evaluar"
 NOMBRE_IMAGEN="expedientes"
 REGLA_TEMPORAL="temporal-carga-datos"
 VERSION_SWA_CLI="2.1.0"
@@ -210,9 +235,122 @@ desplegar_infraestructura() {
     --query properties.outputs -o json)"
 }
 
-# salida NOMBRE: valor de una salida del último despliegue.
+# salida_de JSON NOMBRE: valor de una salida de un despliegue, o vacío si no la tiene.
+salida_de() {
+  printf '%s' "$1" | jq -r --arg clave "$2" '.[$clave].value // empty'
+}
+
+# salida NOMBRE: valor de una salida del último despliegue de main.bicep.
 salida() {
-  printf '%s' "$SALIDAS" | jq -r --arg clave "$1" '.[$clave].value'
+  salida_de "$SALIDAS" "$1"
+}
+
+# --- Azure OpenAI desde este equipo -----------------------------------------------------------
+
+# Lee la Azure OpenAI desplegada de las salidas del módulo openai.bicep. La fase 1 lo aplica cada
+# vez y también se puede aplicar solo, así que vale igual al desplegar y en el ensayo de la puerta.
+leer_openai_desplegado() {
+  local salidas
+  salidas="$(az deployment group show --resource-group "$GRUPO" --name "$DESPLIEGUE_OPENAI" \
+    --query properties.outputs -o json 2>/dev/null)" \
+    || abortar "no encuentro el despliegue $DESPLIEGUE_OPENAI en $GRUPO: aplica antes la plantilla."
+  AZURE_OPENAI_ENDPOINT="$(salida_de "$salidas" endpoint)"
+  AZURE_OPENAI_API_VERSION="$(salida_de "$salidas" versionApi)"
+  AZURE_OPENAI_DESPLIEGUE_CHAT="$(salida_de "$salidas" despliegueChat)"
+  AZURE_OPENAI_DESPLIEGUE_EMBEDDINGS="$(salida_de "$salidas" despliegueEmbeddings)"
+  AZURE_OPENAI_DESPLIEGUE_JUEZ="$(salida_de "$salidas" despliegueJuez)"
+  if [ -z "$AZURE_OPENAI_ENDPOINT" ] || [ -z "$AZURE_OPENAI_API_VERSION" ] \
+    || [ -z "$AZURE_OPENAI_DESPLIEGUE_CHAT" ] || [ -z "$AZURE_OPENAI_DESPLIEGUE_EMBEDDINGS" ] \
+    || [ -z "$AZURE_OPENAI_DESPLIEGUE_JUEZ" ]; then
+    abortar "el despliegue $DESPLIEGUE_OPENAI de $GRUPO es de una plantilla sin el juez: aplica la actual (infra/README.md)."
+  fi
+}
+
+# Dentro de un subshell: entorno de un proceso de Python que usa la Azure OpenAI desplegada desde
+# este equipo. Sin claves y sin client id de identidad: DefaultAzureCredential usa la sesión de az.
+exportar_entorno_azure_openai() {
+  unset AZURE_OPENAI_API_KEY AZURE_OPENAI_AD_TOKEN
+  PROVEEDOR_IA=azure
+  AZURE_CLIENT_ID_IDENTIDAD=""
+  LANGSMITH_TRACING=false
+  export PROVEEDOR_IA AZURE_CLIENT_ID_IDENTIDAD LANGSMITH_TRACING AZURE_OPENAI_ENDPOINT
+  export AZURE_OPENAI_API_VERSION AZURE_OPENAI_DESPLIEGUE_CHAT AZURE_OPENAI_DESPLIEGUE_EMBEDDINGS
+  export AZURE_OPENAI_DESPLIEGUE_JUEZ
+}
+
+# --- Evaluación con el juez: la puerta antes de la fase 2 --------------------------------------
+
+# avisar_en_rojo MENSAJE: un aviso que no debe pasar desapercibido (en rojo en una terminal).
+avisar_en_rojo() {
+  if [ -t 2 ]; then
+    printf '\033[1;31m%s\033[0m\n' "$*" >&2
+  else
+    printf '%s\n' "$*" >&2
+  fi
+}
+
+# Crea la base de evaluación en el Postgres local si no existe. La URL llega por el entorno.
+preparar_base_evaluacion() {
+  (
+    cd "$RAIZ/backend" && URL_BASE="$URL_BASE_EVALUACION" uv run --frozen python - <<'PY'
+import os
+import sys
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+datos = conninfo_to_dict(os.environ["URL_BASE"])
+try:
+    with psycopg.connect(
+        make_conninfo(os.environ["URL_BASE"], dbname="postgres"), autocommit=True, connect_timeout=5
+    ) as conexion:
+        if conexion.execute("SELECT 1 FROM pg_database WHERE datname = %s", (datos["dbname"],)).fetchone():
+            sys.exit(0)
+        conexion.execute(
+            sql.SQL("CREATE DATABASE {} OWNER {}").format(
+                sql.Identifier(datos["dbname"]), sql.Identifier(datos["user"])
+            )
+        )
+        print(f"  · creada la base {datos['dbname']} en el Postgres local.", file=sys.stderr)
+except psycopg.OperationalError as error:
+    sys.exit(f"Postgres local: {type(error).__name__}")
+PY
+  ) || abortar "no llego al Postgres local de localhost:5433: arráncalo con «docker compose up -d postgres»."
+}
+
+# en_entorno_de_evaluacion ORDEN...: ejecuta la orden con uv en backend/, contra la base de
+# evaluación y la Azure OpenAI desplegada, con grupos ficticios en vez de los reales de Entra ID.
+en_entorno_de_evaluacion() {
+  (
+    exportar_entorno_azure_openai
+    DATABASE_URL="$URL_BASE_EVALUACION"
+    GRUPO_MERCANTIL_ID="grupo-mercantil-eval"
+    GRUPO_LABORAL_ID="grupo-laboral-eval"
+    export DATABASE_URL GRUPO_MERCANTIL_ID GRUPO_LABORAL_ID
+    cd "$RAIZ/backend" && uv run --frozen "$@"
+  )
+}
+
+# La puerta: evalúa el agente del código que se va a desplegar con la Azure OpenAI desplegada y
+# el juez. evaluar.py decide con su código de salida; si no es 0, no se despliega nada más.
+evaluar_antes_de_desplegar() {
+  local codigo=0 resultado="${RESULTADO_EVALUACION#"$RAIZ"/}"
+  if [ "$SALTAR_EVALUACION" = "1" ]; then
+    ESTADO_EVALUACION="saltada"
+    avisar_en_rojo "AVISO: SALTAR_EVALUACION=1. Se despliega SIN la evaluación con el juez: nadie ha comprobado este código con el modelo de Azure."
+    return 0
+  fi
+  informar "  · modelo evaluado: $AZURE_OPENAI_DESPLIEGUE_CHAT; juez: $AZURE_OPENAI_DESPLIEGUE_JUEZ; base: Postgres local."
+  preparar_base_evaluacion
+  en_entorno_de_evaluacion python -m datos.generar --cargar --subir-como-sistema \
+    || abortar "no se han podido cargar los datos de la evaluación: no se despliega."
+  en_entorno_de_evaluacion python evaluar.py --juez --salida "$RESULTADO_EVALUACION" || codigo=$?
+  if [ "$codigo" -ne 0 ]; then
+    abortar "la evaluación con el juez no pasa la puerta (evaluar.py ha salido con $codigo): no se despliega. El motivo está arriba, en la salida de evaluar.py. Salida de emergencia: SALTAR_EVALUACION=1."
+  fi
+  ESTADO_EVALUACION="aprobada"
+  informar "  · la evaluación pasa la puerta; el detalle está en $resultado."
 }
 
 # --- Imagen -----------------------------------------------------------------------------------
@@ -336,20 +474,10 @@ cargar_datos() {
   SERVIDOR_CON_REGLA="$(salida nombrePostgres)"
   informar "  · regla temporal $REGLA_TEMPORAL abierta para $ip; cargando los expedientes…"
   (
-    # Desde el Mac, sin client id de identidad: DefaultAzureCredential usa la sesión de az.
-    unset AZURE_OPENAI_API_KEY AZURE_OPENAI_AD_TOKEN
+    exportar_entorno_azure_openai
     DATABASE_URL="$(az keyvault secret show --vault-name "$(salida nombreKeyVault)" --name database-url \
       --query value -o tsv)"
     export DATABASE_URL
-    PROVEEDOR_IA=azure
-    AZURE_CLIENT_ID_IDENTIDAD=""
-    LANGSMITH_TRACING=false
-    AZURE_OPENAI_ENDPOINT="$(salida endpointOpenai)"
-    AZURE_OPENAI_API_VERSION="$(salida azureOpenaiApiVersion)"
-    AZURE_OPENAI_DESPLIEGUE_CHAT="$(salida despliegueChat)"
-    AZURE_OPENAI_DESPLIEGUE_EMBEDDINGS="$(salida despliegueEmbeddings)"
-    export PROVEEDOR_IA AZURE_CLIENT_ID_IDENTIDAD LANGSMITH_TRACING AZURE_OPENAI_ENDPOINT
-    export AZURE_OPENAI_API_VERSION AZURE_OPENAI_DESPLIEGUE_CHAT AZURE_OPENAI_DESPLIEGUE_EMBEDDINGS
     cd "$RAIZ/backend"
     uv run --frozen python -m datos.generar --cargar
   )
@@ -370,10 +498,31 @@ escribir_urls() {
     printf 'IMAGEN=%s\n' "$IMAGEN"
     printf 'KEY_VAULT=%s\n' "$(salida nombreKeyVault)"
     printf 'POSTGRES=%s\n' "$(salida fqdnPostgres)"
+    printf 'EVALUACION=%s\n' "$ESTADO_EVALUACION"
   } >"$FICHERO_URLS"
 }
 
+# SOLO_EVALUAR=1: la puerta contra la Azure OpenAI ya desplegada, sin aplicar la plantilla ni
+# desplegar nada. Sirve para ensayarla y para saber, antes de desplegar, si el código la pasa.
+ensayar_puerta() {
+  exigir_ordenes az jq uv
+  informar "Comprobando la sesión de Azure…"
+  comprobar_cuenta
+  existe_grupo || abortar "no existe el grupo $GRUPO: no hay ninguna Azure OpenAI desplegada contra la que evaluar."
+  leer_openai_desplegado
+  informar "Evaluación con el juez (SOLO_EVALUAR=1: no se despliega nada)…"
+  evaluar_antes_de_desplegar
+  informar "SOLO_EVALUAR=1: la evaluación pasa la puerta. No se ha desplegado nada."
+}
+
 main() {
+  if [ "$SOLO_EVALUAR" = "1" ] && [ "$SALTAR_EVALUACION" = "1" ]; then
+    abortar "SOLO_EVALUAR=1 y SALTAR_EVALUACION=1 se contradicen: el ensayo solo evalúa."
+  fi
+  if [ "$SOLO_EVALUAR" = "1" ]; then
+    ensayar_puerta
+    return 0
+  fi
   exigir_ordenes az jq openssl curl git npm npx uv
   informar "Comprobando la sesión de Azure y el .env…"
   comprobar_cuenta
@@ -386,6 +535,9 @@ main() {
 
   informar "Fase 1: infraestructura base…"
   desplegar_infraestructura false
+  leer_openai_desplegado
+  informar "Evaluación con el juez, antes de la fase 2…"
+  evaluar_antes_de_desplegar
   informar "Imagen del backend…"
   construir_imagen
   informar "Fase 2: Container Apps…"
@@ -407,6 +559,9 @@ main() {
   informar "  API:  $URL_API"
   informar "  Web:  $URL_WEB"
   informar "  URL guardadas en ${FICHERO_URLS#"$RAIZ"/}"
+  if [ "$ESTADO_EVALUACION" = "saltada" ]; then
+    avisar_en_rojo "AVISO: este despliegue se ha hecho sin la evaluación con el juez (SALTAR_EVALUACION=1)."
+  fi
 }
 
 main "$@"
