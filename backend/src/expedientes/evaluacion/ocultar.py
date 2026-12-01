@@ -39,5 +39,7 @@ def nombres_de_partes(ruta: Path) -> list[str]:
 def ocultar_datos(texto: str, nombres: list[str]) -> str:
     """Enmascara los NIF y sustituye los nombres de partes conocidos por `[PARTE]`."""
     for nombre in nombres:
-        texto = re.sub(re.escape(nombre), MARCA_PARTE, texto, flags=re.IGNORECASE)
+        # Solo palabras enteras: «Vela» es una parte, pero «vela» dentro de «revelado» no.
+        patron = rf"(?<!\w){re.escape(nombre)}(?!\w)"
+        texto = re.sub(patron, MARCA_PARTE, texto, flags=re.IGNORECASE)
     return enmascarar_nifs(texto)

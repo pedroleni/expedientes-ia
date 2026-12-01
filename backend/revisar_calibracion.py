@@ -114,7 +114,12 @@ def main(argumentos: list[str] | None = None) -> int:
     parser.add_argument("--ruta", type=Path, default=CALIBRACION, help="fichero de calibración")
     ruta = parser.parse_args(argumentos).ruta
     pares = leer_etiquetas(ruta)
-    revisados, completa = revisar(pares, lambda p: _guardar(ruta, p), input, print)
+    try:
+        revisados, completa = revisar(pares, lambda p: _guardar(ruta, p), input, print)
+    except (KeyboardInterrupt, EOFError):
+        # Lo ya respondido está guardado par a par; se retoma donde se dejó.
+        print("\nRevisión interrumpida. Lo respondido ya está guardado.")
+        return 1
     total = sum(par["etiqueta"]["revisado_por_persona"] for par in pares)
     print(f"\nRevisadas ahora: {revisados}. Revisadas en total: {total} de {len(pares)}.")
     if total < len(pares):

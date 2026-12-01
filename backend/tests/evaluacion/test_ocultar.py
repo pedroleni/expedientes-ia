@@ -35,6 +35,11 @@ def test_sustituye_las_partes_sin_distinguir_mayusculas(tmp_path):
     assert ocultar_datos(texto, _nombres(tmp_path)) == esperado
 
 
+def test_solo_sustituye_palabras_enteras(tmp_path):
+    texto = "Una martalena y un resoler, no Soler."
+    assert ocultar_datos(texto, _nombres(tmp_path)) == f"Una martalena y un resoler, no {MARCA_PARTE}."
+
+
 def test_enmascara_los_nif(tmp_path):
     assert ocultar_datos("El CIF B12345674 coincide", _nombres(tmp_path)) == "El CIF [NIF] coincide"
 
