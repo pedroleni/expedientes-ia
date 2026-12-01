@@ -2,6 +2,8 @@
 .env
 .env.local
 frontend/.env.local
+# URL del despliegue en Azure (las escribe scripts/azure-subir.sh)
+infra/urls-despliegue.env
 
 # Python
 .venv/

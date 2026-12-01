@@ -1,0 +1,9 @@
+# Lo que no debe viajar al contexto de la imagen (ni en local ni con `az acr build`).
+.env
+.env.*
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
+tests/

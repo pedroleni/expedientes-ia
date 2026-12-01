@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "ubicacion": { "value": "swedencentral" },
+    "ubicacionPostgres": { "value": "northeurope" },
+    "ubicacionWeb": { "value": "eastus2" },
+    "desplegarApps": { "value": false },
+    "imagen": { "value": "" },
+    "entraTenantId": { "value": "<ENTRA_TENANT_ID del .env>" },
+    "apiClientId": { "value": "<API_CLIENT_ID del .env>" },
+    "gestorClientId": { "value": "<GESTOR_CLIENT_ID del .env>" },
+    "webClientId": { "value": "<WEB_CLIENT_ID del .env>" },
+    "grupoMercantilId": { "value": "<GRUPO_MERCANTIL_ID del .env>" },
+    "grupoLaboralId": { "value": "<GRUPO_LABORAL_ID del .env>" },
+    "apiClientSecret": { "value": "<lo pone azure-subir.sh desde el .env; nunca en un fichero versionado>" },
+    "postgresContrasena": { "value": "<la genera azure-subir.sh; nunca en un fichero versionado>" },
+    "umbralConfianza": { "value": "0.9" },
+    "principalIdDespliegue": { "value": "<az ad signed-in-user show --query id>" },
+    "correoPresupuesto": { "value": "<az account show --query user.name>" },
+    "inicioPresupuesto": { "value": "<primer día del mes, aaaa-mm-01>" },
+    "importePresupuesto": { "value": 10 },
+    "modeloChat": {
+      "value": { "nombre": "gpt-4.1-mini", "version": "2025-04-14", "sku": "Standard", "capacidad": 10 }
+    },
+    "modeloEmbeddings": {
+      "value": { "nombre": "text-embedding-3-small", "version": "1", "sku": "DataZoneStandard", "capacidad": 10 }
+    },
+    "azureOpenaiApiVersion": { "value": "2024-10-21" }
+  }
+}
