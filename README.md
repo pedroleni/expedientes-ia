@@ -15,7 +15,7 @@ aprueba, corrige o rechaza con su propia identidad de Entra ID.
 ```
  ┌────────────────────┐   JWT (PKCE)   ┌──────────────────────┐
  │ React + MSAL       │───────────────▶│ API (FastAPI)        │
- │ (SPA, :5173)       │◀───────────────│ valida el JWT, :8000 │
+ │ (SPA, :5173)       │◀───────────────│ valida el JWT, :8010 │
  └─────────┬──────────┘                └───┬──────────────┬───┘
            │ login                         │ OBO          │ encola / reanuda
            ▼                               │ (aprobador)  ▼
