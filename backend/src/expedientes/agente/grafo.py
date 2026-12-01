@@ -188,13 +188,16 @@ class _Nodos:
         refs = estado.get("candidatos") or []
         propuesta = estado.get("propuesta")
         expediente_propuesto = propuesta.expediente_id if propuesta else None
-        await self._s.registro.actualizar_hilo(
-            documento_id,
-            estado="pendiente_revision",
-            expediente_propuesto=expediente_propuesto,
-            candidatos=[r.model_dump() for r in refs],
-            grupos_decision=sorted({r.grupo for r in refs}),
-        )
+        campos: dict[str, Any] = {
+            "estado": "pendiente_revision",
+            "expediente_propuesto": expediente_propuesto,
+            "candidatos": [r.model_dump() for r in refs],
+        }
+        # Sin candidatos se conservan los grupos que puso la API al crear el hilo (los de
+        # quien subió el documento); si no, el documento no aparecería en ninguna bandeja.
+        if refs:
+            campos["grupos_decision"] = sorted({r.grupo for r in refs})
+        await self._s.registro.actualizar_hilo(documento_id, **campos)
         await self._auditar(
             documento_id, "esperando_revision", ACTOR_AGENTE, {"expediente_propuesto": expediente_propuesto}
         )

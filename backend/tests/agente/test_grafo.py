@@ -65,9 +65,10 @@ APROBAR = {"accion": "aprobar", "decidido_por": "oid-ana"}
 class GestorFalso:
     """Gestor documental en memoria que anota cada llamada y el token con que se hizo."""
 
-    def __init__(self, texto: str = TEXTO, denegar: frozenset[str] = frozenset()):
+    def __init__(self, texto: str = TEXTO, denegar: frozenset[str] = frozenset(), sin_candidatos=False):
         self.texto = texto
         self.denegar = denegar
+        self.sin_candidatos = sin_candidatos
         self.llamadas: list[tuple[str, str]] = []
         self.archivados: list[dict] = []
 
@@ -77,6 +78,8 @@ class GestorFalso:
 
     async def buscar_expedientes(self, documento_id, numero, nifs, consulta, token):
         self.llamadas.append(("buscar_expedientes", token))
+        if self.sin_candidatos:
+            return []
         return [
             EXPEDIENTES[0].model_copy(update={"puntuacion": 1.0}),
             EXPEDIENTES[1].model_copy(update={"puntuacion": 0.74}),
@@ -281,6 +284,27 @@ async def test_token_no_se_persiste(pool, checkpointer, caplog):
             f"{secreto!r} en app.hilos o app.auditoria"
         )
         assert secreto not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("sin_candidatos", "grupos_esperados"),
+    [(True, ["g-x"]), (False, ["grupo-mercantil"])],
+    ids=["sin_candidatos_conserva", "con_candidatos_sobrescribe"],
+)
+async def test_grupos_decision_de_la_api_sin_candidatos(pool, checkpointer, sin_candidatos, grupos_esperados):
+    documento_id, config = nuevo_hilo()
+    # La API crea el hilo al subir el documento con los grupos de quien lo sube.
+    await RegistroPostgres(pool).actualizar_hilo(documento_id, estado="procesando", grupos_decision=["g-x"])
+    sugerencia = PROPUESTA_BUENA.model_copy(update={"expediente_id": None})
+    gestor = GestorFalso(sin_candidatos=sin_candidatos)
+    grafo = construir_grafo(servicios(pool, gestor, ProponedorFalso(sugerencia)), checkpointer)
+
+    resultado = await grafo.ainvoke({"documento_id": documento_id}, config, context=Contexto())
+
+    assert "__interrupt__" in resultado
+    hilo = await leer_hilo(pool, documento_id)
+    assert hilo["estado"] == "pendiente_revision"
+    assert hilo["grupos_decision"] == grupos_esperados
 
 
 async def test_rechazar_no_archiva(pool, checkpointer):
