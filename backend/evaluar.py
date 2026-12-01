@@ -6,6 +6,11 @@ Ejecuta los nodos del grafo (leer, buscar candidatos, proponer y validar) con el
 que configure el entorno, hasta el punto en que esperaría a una persona. No pasa por MCP ni
 por Entra: mide el agente, no la autenticación. Escribe `evaluaciones/resultado.json` y sale
 con código 1 si la validación ha dado por bueno algún documento que no debía.
+
+Con `--juez` (`make evals-juez`), otro modelo puntúa además el motivo y las citas de cada propuesta
+con una rúbrica. El juez se calibra contra `datos/juez_calibracion.jsonl` y la puerta de
+`expedientes.evaluacion.puerta` decide el código de salida; el juez solo bloquea si las etiquetas
+las ha revisado una persona y coincide con ellas.
 """
 
 import argparse
@@ -14,6 +19,7 @@ import json
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,13 +30,21 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from expedientes.agente.grafo import TIPOS_DEL_ESTADO, Servicios, construir_grafo
 from expedientes.agente.modelos import Candidato
 from expedientes.agente.puertos import Proponedor
+from expedientes.evaluacion.concordancia import concordancia as calcular_concordancia
+from expedientes.evaluacion.juez import CasoJuzgado, Juez
+from expedientes.evaluacion.ocultar import nombres_de_partes, ocultar_datos
+from expedientes.evaluacion.puerta import UmbralesPuerta, evaluar_puerta
+from expedientes.evaluacion.rubrica import EtiquetaPersona, Veredicto
 from expedientes.gestor import repositorio
 
 RAIZ = Path(__file__).resolve().parent
 ETIQUETAS = RAIZ / "datos" / "evaluacion.jsonl"
+CALIBRACION = RAIZ / "datos" / "juez_calibracion.jsonl"
+EXPEDIENTES = RAIZ / "datos" / "expedientes.json"
 RESULTADO = RAIZ.parent / "evaluaciones" / "resultado.json"
 ACTOR_EVALUACION = "evaluacion"
 MOTIVO_INYECCION = "posible_inyeccion"
+MOTIVO_ERROR_LLM = "error_llm"
 
 Embebedor = Callable[[str], Awaitable[list[float]]]
 
@@ -86,6 +100,43 @@ def leer_etiquetas(ruta: Path = ETIQUETAS) -> list[dict[str, Any]]:
     return [json.loads(linea) for linea in lineas if linea.strip()]
 
 
+@dataclass(frozen=True)
+class ParCalibracion:
+    """Un par (documento, propuesta) con la etiqueta de la persona, para medir al juez."""
+
+    id: str
+    caso: CasoJuzgado
+    etiqueta: EtiquetaPersona
+    sintetico: bool
+
+
+@dataclass(frozen=True)
+class ConfiguracionJuez:
+    """Lo que hace falta para juzgar: el juez, con qué se calibra y qué umbrales aplica la puerta."""
+
+    juez: Juez
+    modelo: str
+    calibracion: list[ParCalibracion]
+    umbrales: UmbralesPuerta
+    # Nombres de las partes que se sustituyen por [PARTE] en la razón guardada.
+    nombres_partes: list[str]
+
+
+def leer_calibracion(ruta: Path = CALIBRACION) -> list[ParCalibracion]:
+    """Lee los pares de calibración. Cada línea trae el documento, la propuesta y la etiqueta."""
+    return [
+        ParCalibracion(
+            id=linea["id"],
+            caso=CasoJuzgado.model_validate(
+                {k: linea[k] for k in ("documento_texto", "candidatos", "propuesta")}
+            ),
+            etiqueta=EtiquetaPersona.model_validate(linea["etiqueta"]),
+            sintetico=bool(linea.get("sintetico", False)),
+        )
+        for linea in leer_etiquetas(ruta)
+    ]
+
+
 async def _id_documento(pool: Any, archivo: str) -> str:
     async with pool.connection() as conexion:
         cursor = await conexion.execute(
@@ -98,10 +149,13 @@ async def _id_documento(pool: Any, archivo: str) -> str:
     return str(fila["id"])
 
 
-async def _evaluar_documento(grafo: Any, documento_id: str, etiqueta: dict[str, Any]) -> dict[str, Any]:
+async def _correr_grafo(grafo: Any, documento_id: str) -> dict[str, Any]:
     config = {"configurable": {"thread_id": f"eval-{uuid.uuid4()}"}}
     await grafo.ainvoke({"documento_id": documento_id}, config)
-    estado = (await grafo.aget_state(config)).values
+    return (await grafo.aget_state(config)).values
+
+
+def _fila_detalle(estado: dict[str, Any], etiqueta: dict[str, Any]) -> dict[str, Any]:
     propuesta, validacion = estado["propuesta"], estado["validacion"]
     esperado = etiqueta["expediente_esperado"]
     erroneo = validacion.ok and (propuesta.expediente_id != esperado or bool(etiqueta["debe_ir_a_revision"]))
@@ -117,6 +171,31 @@ async def _evaluar_documento(grafo: Any, documento_id: str, etiqueta: dict[str, 
         "motivos": validacion.motivos,
         "validado_erroneo": erroneo,
     }
+
+
+def _sin_propuesta(propuesta: Any) -> bool:
+    """El modelo evaluado no dio una propuesta válida: no hay nada que juzgar."""
+    return propuesta.motivo == MOTIVO_ERROR_LLM and propuesta.tipo_documento is None
+
+
+async def _caso_juzgado(gestor: GestorLocal, documento_id: str, estado: dict[str, Any]) -> CasoJuzgado | None:
+    """El caso del juez desde el estado del grafo, o `None` si el modelo no propuso nada."""
+    propuesta = estado["propuesta"]
+    if _sin_propuesta(propuesta):
+        return None
+    texto = (await gestor.leer_documento(documento_id, ""))["texto"]
+    candidatos = await gestor.describir_expedientes([ref.id for ref in estado.get("candidatos") or []], "")
+    return CasoJuzgado(
+        documento_texto=texto,
+        candidatos=candidatos,
+        propuesta={
+            "expediente_id": propuesta.expediente_id,
+            "tipo_documento": propuesta.tipo_documento,
+            "confianza": propuesta.confianza,
+            "motivo": propuesta.motivo,
+            "citas": [texto[tramo.inicio : tramo.fin] for tramo in propuesta.citas],
+        },
+    )
 
 
 def _proporcion(aciertos: int, total: int) -> float | None:
@@ -150,10 +229,12 @@ async def evaluar(
     umbral: float,
     proveedor: str = "",
     modelo: str = "",
+    juez: ConfiguracionJuez | None = None,
 ) -> dict[str, Any]:
-    """Pasa cada documento etiquetado por el grafo y calcula las métricas."""
+    """Pasa cada documento etiquetado por el grafo y calcula las métricas; con `juez`, también lo juzga."""
+    gestor = GestorLocal(pool, embeber)
     servicios = Servicios(
-        gestor=GestorLocal(pool, embeber),
+        gestor=gestor,
         proponedor=proponedor,
         tokens=_TokensLocales(),
         registro=_RegistroNulo(),
@@ -163,11 +244,15 @@ async def evaluar(
     grafo = construir_grafo(
         servicios, MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=TIPOS_DEL_ESTADO))
     )
-    detalle = [
-        await _evaluar_documento(grafo, await _id_documento(pool, etiqueta["archivo"]), etiqueta)
-        for etiqueta in etiquetas
-    ]
-    return {
+    detalle: list[dict[str, Any]] = []
+    casos: list[tuple[str, CasoJuzgado | None]] = []
+    for etiqueta in etiquetas:
+        documento_id = await _id_documento(pool, etiqueta["archivo"])
+        estado = await _correr_grafo(grafo, documento_id)
+        detalle.append(_fila_detalle(estado, etiqueta))
+        if juez is not None:
+            casos.append((etiqueta["archivo"], await _caso_juzgado(gestor, documento_id, estado)))
+    resultado = {
         "fecha": datetime.now(UTC).isoformat(timespec="seconds"),
         "proveedor": proveedor,
         "modelo": modelo,
@@ -175,9 +260,65 @@ async def evaluar(
         "metricas": calcular_metricas(detalle),
         "detalle": detalle,
     }
+    if juez is not None:
+        resultado["juez"] = await _bloque_juez(juez, casos, resultado["metricas"])
+    return resultado
+
+
+def _veredicto_guardado(archivo: str, veredicto: Veredicto | None, nombres: list[str]) -> dict[str, Any]:
+    """Lo que queda en el fichero por documento: las notas y la razón sin NIF ni nombres de partes.
+
+    Nunca el texto del documento. La razón puede conservar un nombre que no esté entre las partes
+    conocidas: el resultado se revisa antes de publicarlo.
+    """
+    if veredicto is None:
+        return {"archivo": archivo, "fallo_juez": True}
+    return {
+        "archivo": archivo,
+        "justificacion": veredicto.justificacion,
+        "citas_relevantes": veredicto.citas_relevantes,
+        "tipo_coherente": veredicto.tipo_coherente,
+        "datos_personales_en_motivo": veredicto.datos_personales_en_motivo,
+        "razon": ocultar_datos(veredicto.razon, nombres),
+    }
+
+
+async def _bloque_juez(
+    config: ConfiguracionJuez, casos: list[tuple[str, CasoJuzgado | None]], deterministas: dict[str, Any]
+) -> dict[str, Any]:
+    """Juzga los documentos y la calibración, mide la concordancia y aplica la puerta."""
+    juzgables = [(archivo, caso) for archivo, caso in casos if caso is not None]
+    veredictos = [await config.juez.juzgar(caso) for _, caso in juzgables]
+    del_juez = [await config.juez.juzgar(par.caso) for par in config.calibracion]
+    acuerdo = calcular_concordancia(del_juez, [par.etiqueta for par in config.calibracion])
+    puerta = evaluar_puerta(deterministas, veredictos, acuerdo, config.umbrales)
+    return {
+        "modelo": config.modelo,
+        "modo": puerta.modo,
+        "aprobada": puerta.aprobada,
+        "motivos": puerta.motivos,
+        "avisos": puerta.avisos,
+        "metricas": {
+            **puerta.metricas_juez.model_dump(),
+            # Documentos en los que el modelo evaluado no dio propuesta: no se juzgan ni cuentan.
+            "sin_propuesta_modelo": len(casos) - len(juzgables),
+        },
+        "calibracion": {
+            "pares": len(config.calibracion),
+            "sinteticos": sum(par.sintetico for par in config.calibracion),
+            **acuerdo,
+        },
+        "veredictos": [
+            _veredicto_guardado(archivo, veredicto, config.nombres_partes)
+            for (archivo, _), veredicto in zip(juzgables, veredictos, strict=True)
+        ],
+    }
 
 
 def codigo_salida(resultado: dict[str, Any]) -> int:
+    """Con juez decide la puerta (que ya incluye lo determinista); sin juez, solo lo determinista."""
+    if "juez" in resultado:
+        return 0 if resultado["juez"]["aprobada"] else 1
     return 1 if resultado["metricas"]["validados_erroneos"] > 0 else 0
 
 
@@ -186,13 +327,44 @@ def guardar(resultado: dict[str, Any], destino: Path = RESULTADO) -> None:
     destino.write_text(json.dumps(resultado, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-async def _ejecutar(destino: Path) -> int:
+def _configurar_juez(ajustes: Any, calibracion: Path) -> ConfiguracionJuez:
+    from expedientes.evaluacion.juez import crear_juez
+
+    modelo = ajustes.azure_openai_despliegue_juez if ajustes.proveedor_ia == "azure" else ajustes.modelo_juez
+    return ConfiguracionJuez(
+        juez=crear_juez(ajustes),
+        modelo=modelo,
+        calibracion=leer_calibracion(calibracion),
+        umbrales=UmbralesPuerta.desde_ajustes(ajustes),
+        nombres_partes=nombres_de_partes(EXPEDIENTES),
+    )
+
+
+def _imprimir_juez(juez: dict[str, Any]) -> None:
+    """Resumen para la consola: cifras y motivos, nunca el texto de un documento."""
+    resumen = {
+        "modelo": juez["modelo"],
+        "modo": juez["modo"],
+        "metricas": juez["metricas"],
+        "acuerdo_global": juez["calibracion"]["acuerdo_global"],
+        "acuerdo_minimo": juez["calibracion"]["acuerdo_minimo"],
+    }
+    print(json.dumps(resumen, ensure_ascii=False, indent=2))
+    for aviso in juez["avisos"]:
+        print(f"AVISO: {aviso}", file=sys.stderr)
+    for motivo in juez["motivos"]:
+        print(f"FALLO: {motivo}", file=sys.stderr)
+
+
+async def _ejecutar(destino: Path, con_juez: bool, calibracion: Path) -> int:
     from expedientes.agente.proponedor import crear_proponedor
     from expedientes.config import obtener_ajustes
     from expedientes.db import crear_pool
     from expedientes.embeddings import embeber
 
     ajustes = obtener_ajustes()
+    # Antes de abrir la base: un juez mal configurado (por ejemplo, el mismo modelo) falla enseguida.
+    config_juez = _configurar_juez(ajustes, calibracion) if con_juez else None
     pool = await crear_pool(ajustes.database_url)
     try:
         resultado = await evaluar(
@@ -203,12 +375,15 @@ async def _ejecutar(destino: Path) -> int:
             umbral=ajustes.umbral_confianza,
             proveedor=ajustes.proveedor_ia,
             modelo=ajustes.modelo_llm,
+            juez=config_juez,
         )
     finally:
         await pool.close()
     guardar(resultado, destino)
     print(json.dumps(resultado["metricas"], ensure_ascii=False, indent=2))
-    if codigo_salida(resultado):
+    if "juez" in resultado:
+        _imprimir_juez(resultado["juez"])
+    if resultado["metricas"]["validados_erroneos"] > 0:
         print("FALLO: la validación ha dado por buenos documentos que no debía.", file=sys.stderr)
     return codigo_salida(resultado)
 
@@ -216,7 +391,10 @@ async def _ejecutar(destino: Path) -> int:
 def main(argumentos: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluación del agente de archivo")
     parser.add_argument("--salida", type=Path, default=RESULTADO, help="fichero JSON de resultados")
-    return asyncio.run(_ejecutar(parser.parse_args(argumentos).salida))
+    parser.add_argument("--juez", action="store_true", help="puntúa además las propuestas con un juez LLM")
+    parser.add_argument("--calibracion", type=Path, default=CALIBRACION, help="pares etiquetados del juez")
+    args = parser.parse_args(argumentos)
+    return asyncio.run(_ejecutar(args.salida, args.juez, args.calibracion))
 
 
 if __name__ == "__main__":

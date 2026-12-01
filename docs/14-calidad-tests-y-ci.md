@@ -21,7 +21,7 @@ flowchart TD
         CI["ci.yml: backend y frontend"]
         Rev["revision-clean-code.yml:<br/>comprueba el veredicto"]
     end
-    Ev["Evaluación del agente de archivo<br/>make evals"]
+    Ev["Evaluación del agente de archivo<br/>make evals, make evals-juez"]
     Ag --> PR["Pull request"]
     PR --> CI
     PR --> Rev
@@ -278,6 +278,21 @@ y por qué esta evaluación y la validación se complementan, está en
 [Validación y evaluación](05-validacion-y-evaluacion.md). La evaluación necesita un modelo, por lo que no
 forma parte de la puerta ni de la CI.
 
+### El juez LLM
+
+`make evals-juez` (`evaluar.py --juez`) añade a la evaluación un segundo modelo que puntúa el motivo y las
+citas de cada propuesta con una rúbrica ([ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)).
+Su resultado va al bloque `juez` de `resultado.json` y el código de salida lo decide una puerta
+determinista: `validados_erroneos > 0` falla siempre; lo que mide el juez (motivos justificados, datos
+personales, fallos del juez) solo bloquea si el juez está calibrado, es decir, si una persona ha revisado
+las etiquetas de `backend/datos/juez_calibracion.jsonl` y el juez coincide con ellas. Hasta entonces el
+modo es `solo_informe` y lo dice. Las etiquetas se revisan con `make revisar-calibracion`.
+
+Los tests no usan ningún modelo: `tests/evaluacion/` prueba la rúbrica, el juez (con `respx`), la
+concordancia, la puerta y el enmascarado de la razón con un juez falso; `tests/test_evaluar.py` prueba el
+bloque `juez` y el código de salida; `tests/test_revisar_calibracion.py` prueba la revisión y comprueba el
+fichero de calibración. El juez, como la evaluación, necesita un modelo y no forma parte de la CI.
+
 ## Dónde está en el código
 
 | Fichero | Qué contiene |
@@ -296,8 +311,8 @@ forma parte de la puerta ni de la CI.
 | [.github/workflows/revision-clean-code.yml](../.github/workflows/revision-clean-code.yml) | Comprobación del veredicto en la PR. |
 | [.claude/agents/clean-code.md](../.claude/agents/clean-code.md) | Definición del agente revisor. |
 | [clean-code.md](clean-code.md) | Normas y checklist. |
-| [Makefile](../Makefile) | Objetivos `tests`, `tests-ts`, `calidad` y `evals`. |
-| [evaluaciones/README.md](../evaluaciones/README.md) | Cómo leer `resultado.json`. |
+| [Makefile](../Makefile) | Objetivos `tests`, `tests-ts`, `calidad`, `evals`, `evals-juez` y `revisar-calibracion`. |
+| [evaluaciones/README.md](../evaluaciones/README.md) | Cómo leer `resultado.json`, incluido el bloque del juez. |
 
 <!-- navegacion -->
 
