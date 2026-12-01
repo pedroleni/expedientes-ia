@@ -158,8 +158,12 @@ El **juez** solo lo usa la evaluación que `azure-subir.sh` ejecuta antes de des
 más fuerte que el evaluado y nunca el mismo ([ADR 0007](adr/0007-juez-llm-detras-de-una-puerta-determinista.md)).
 En `swedencentral` la suscripción tiene cuota `Standard` para `gpt-4.1` (50 000 tokens por minuto) y
 ninguna en `DataZoneStandard` ni en `GlobalStandard`, así que es regional, como el chat: los datos no
-salen de Suecia. Se paga por token, no por capacidad. Con 30 000 tokens por minuto, las 32 llamadas de
-una evaluación (12 documentos y 20 pares de calibración) no chocan con el límite de ritmo.
+salen de Suecia. Se paga por token, no por capacidad. El margen con 30 000 tokens por minuto es
+justo: una evaluación hace unas 32 llamadas al juez (12 documentos y 20 pares de calibración) con unas
+55 000 tokens de entrada, y 12 de ellas se midieron en unos 26 s, así que una ráfaga puede superar los
+30 000 TPM. El cliente reintenta; si se le acaban los reintentos, el veredicto queda como `fallo_juez`,
+y en modo bloqueante eso para el despliegue: falla cerrado, pero de forma intermitente. Si ocurre, subir
+la capacidad a 50 cabe en la cuota.
 
 ## Ingreso de cada Container App
 
@@ -229,10 +233,14 @@ flowchart TD
    equipo (`temporal-carga-datos`) y la quita al terminar, también si algo falla (`trap` de salida). Los
    embeddings se generan con la sesión de `az` de quien despliega. Con `CARGAR_DATOS=0` se salta el paso.
 10. **Resultado.** Escribe las URL en `infra/urls-despliegue.env`, sin secretos, y el estado de la
-    evaluación (`EVALUACION=aprobada` o `saltada`).
+    evaluación: `EVALUACION=aprobada` (la puerta pasó con el juez en modo `bloqueante`),
+    `EVALUACION=aprobada_solo_informe` (pasó con el juez en `solo_informe`: solo la parte determinista
+    bloqueaba) o `EVALUACION=saltada`.
 
 Variables opcionales: `GRUPO`, `UBICACION`, `UBICACION_POSTGRES`, `UBICACION_WEB`, `SUSCRIPCION`,
 `ORIGEN_ENV`, `CARGAR_DATOS`, `SOLO_EVALUAR`, `SALTAR_EVALUACION` y los umbrales `JUEZ_*` de la puerta.
+`SOLO_EVALUAR` y `SALTAR_EVALUACION` solo admiten vacío, `0` o `1`: con cualquier otro valor (`true`,
+`si`, `yes`…) el script aborta al empezar, antes de llamar a Azure, en vez de desplegar entero.
 
 ## La puerta: evaluación con el juez antes de la fase 2
 
@@ -266,7 +274,9 @@ flowchart TD
 - **Qué código.** El de `backend/` en este equipo, que es el mismo que `az acr build` sube para la imagen.
 - **Umbrales.** Los de `evaluar.py`: `JUEZ_UMBRAL_JUSTIFICADOS` (sobre los justificados entre las
   propuestas validadas), `JUEZ_MAX_DATOS_PERSONALES` (entre todas), `JUEZ_UMBRAL_CONCORDANCIA` y
-  `JUEZ_MIN_PARES`, que el script deja pasar tal cual desde el entorno.
+  `JUEZ_MIN_PARES`. Valen los del entorno y también los de un `.env` en la raíz del repositorio. La
+  evaluación usa además el `UMBRAL_CONFIANZA` del `ORIGEN_ENV` del despliegue, el mismo que reciben las
+  apps. `evaluar.py` imprime al empezar una línea con los cinco valores que aplica de verdad.
 - **Modo.** Mientras las etiquetas de calibración no las revise una persona, el juez está en modo
   `solo_informe`: avisa de lo que habría bloqueado, pero solo `validados_erroneos > 0` hace fallar la
   puerta. Un umbral imposible (`JUEZ_UMBRAL_JUSTIFICADOS=1.01`) solo para el despliegue en modo
@@ -333,8 +343,9 @@ JUEZ_UMBRAL_JUSTIFICADOS=1.01 SOLO_EVALUAR=1 bash scripts/azure-subir.sh
 ### Saltarse la puerta: `SALTAR_EVALUACION=1`
 
 Es la salida de emergencia, por ejemplo para volver a desplegar una versión anterior con Azure OpenAI
-caído. No evalúa, avisa en rojo al principio y al final de la salida, y deja `EVALUACION=saltada` en
-`infra/urls-despliegue.env`. Junto con `SOLO_EVALUAR=1` es un error.
+caído. No evalúa, avisa en rojo y deja `EVALUACION=saltada` en
+`infra/urls-despliegue.env`. El aviso en rojo sale también nada más empezar, antes de llamar a Azure,
+además de al llegar al paso de la evaluación y al terminar. Junto con `SOLO_EVALUAR=1` es un error.
 
 ### Si `az` o Python se cuelgan al conectar con Entra ID
 
@@ -394,7 +405,7 @@ grupo con `azure-borrar.sh` y volver a crearlo con `azure-subir.sh`.
 ## Cómo comprobar que está bien desplegado
 
 1. `azure-subir.sh` termina con «Despliegue terminado» y escribe `infra/urls-despliegue.env`, con
-   `EVALUACION=aprobada`. Antes comprueba por sí mismo que la evaluación pasa la puerta y que `GET /salud`
+   `EVALUACION=aprobada` (o `aprobada_solo_informe`, si el juez aún está en modo `solo_informe`). Antes comprueba por sí mismo que la evaluación pasa la puerta y que `GET /salud`
    de la API devuelve 200.
 2. `GET /salud` de la API responde `{"estado": "ok"}` solo si puede ejecutar `SELECT 1` en la base; si no,
    responde 503. Es la prueba de que la API llega a Postgres.

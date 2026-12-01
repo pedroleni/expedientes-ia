@@ -376,6 +376,20 @@ def _imprimir_juez(juez: dict[str, Any]) -> None:
         print(f"FALLO: {motivo}", file=sys.stderr)
 
 
+def _imprimir_umbrales(ajustes: Any) -> None:
+    """Los umbrales que se aplican de verdad (entorno, `.env` o valores por defecto), en una línea."""
+    umbrales = UmbralesPuerta.desde_ajustes(ajustes)
+    print(
+        "Umbrales de la puerta: "
+        f"JUEZ_UMBRAL_JUSTIFICADOS={umbrales.justificados} "
+        f"JUEZ_MAX_DATOS_PERSONALES={umbrales.max_datos_personales} "
+        f"JUEZ_UMBRAL_CONCORDANCIA={umbrales.concordancia} "
+        f"JUEZ_MIN_PARES={umbrales.min_pares} "
+        f"UMBRAL_CONFIANZA={ajustes.umbral_confianza}",
+        file=sys.stderr,
+    )
+
+
 async def _ejecutar(destino: Path, con_juez: bool, calibracion: Path) -> int:
     from expedientes.agente.proponedor import crear_proponedor
     from expedientes.config import obtener_ajustes
@@ -383,6 +397,8 @@ async def _ejecutar(destino: Path, con_juez: bool, calibracion: Path) -> int:
     from expedientes.embeddings import embeber
 
     ajustes = obtener_ajustes()
+    if con_juez:
+        _imprimir_umbrales(ajustes)
     # Antes de abrir la base: un juez mal configurado (por ejemplo, el mismo modelo) falla enseguida.
     config_juez = _configurar_juez(ajustes, calibracion) if con_juez else None
     pool = await crear_pool(ajustes.database_url)

@@ -54,7 +54,11 @@ printf '%s\n' "$*" >>"$REGISTRO_UV"
 case "$*" in
   *" -") paso=base; cat >/dev/null ;;
   *"datos.generar"*) paso=datos ;;
-  *"evaluar.py"*) paso=evaluar; env | sort >"$ENTORNO_EVALUACION" ;;
+  *"evaluar.py"*)
+    paso=evaluar; env | sort >"$ENTORNO_EVALUACION"
+    # Como evaluar.py: escribe el resultado con el modo del juez en --salida.
+    todo="$*"; salida="${todo#*--salida }"; salida="${salida%% *}"
+    printf '{"juez": {"modo": "%s"}}\n' "${MODO_JUEZ:-bloqueante}" >"$salida" ;;
   *) paso=otro ;;
 esac
 [ "$paso" = "${PASO_QUE_FALLA:-}" ] && exit 1
@@ -66,6 +70,10 @@ ORDEN_QUE_NO_DEBE_LLAMARSE = r"""#!/usr/bin/env bash
 printf '%s %s\n' "$0" "$*" >>"$REGISTRO_AZ"
 exit 1
 """
+
+# Lo único que el ensayo (SOLO_EVALUAR=1) puede pedirle a az: sesión, existencia del grupo y las
+# salidas del despliegue de Azure OpenAI.
+SUBCOMANDOS_AZ_DEL_ENSAYO = {"account show -o", "group exists --name", "deployment group show"}
 
 ENV_PRUEBA = """ENTRA_TENANT_ID=tenant-prueba
 API_CLIENT_ID=api-prueba
@@ -104,12 +112,34 @@ def entorno(tmp_path: Path) -> dict[str, str]:
         "REGISTRO_UV": str(tmp_path / "uv.log"),
         "ENTORNO_EVALUACION": str(tmp_path / "entorno-evaluacion"),
         "SALIDAS_OPENAI": str(tmp_path / "salidas-openai.json"),
+        "FICHERO_URLS": str(tmp_path / "urls-despliegue.env"),
+        "RESULTADO_EVALUACION": str(tmp_path / "resultado-azure.json"),
     }
 
 
 def _subir(entorno: dict[str, str], **variables: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(SCRIPT)],
+        env={**entorno, **variables},
+        capture_output=True,
+        text=True,
+        timeout=PLAZO_SEGUNDOS,
+        check=False,
+    )
+
+
+def _evaluar_y_escribir_urls(entorno: dict[str, str], **variables: str) -> subprocess.CompletedProcess[str]:
+    """Carga el script sin ejecutarlo, pasa la puerta y escribe el fichero de URL, en uno temporal."""
+    orden = f"""set -euo pipefail
+source "{SCRIPT}"
+FICHERO_URLS="{entorno["FICHERO_URLS"]}"
+AZURE_OPENAI_DESPLIEGUE_CHAT=chat AZURE_OPENAI_DESPLIEGUE_JUEZ=juez
+SALIDAS='{{}}' URL_API=https://api URL_WEB=https://web IMAGEN=imagen
+evaluar_antes_de_desplegar
+escribir_urls
+"""
+    return subprocess.run(
+        ["bash", "-c", orden],
         env={**entorno, **variables},
         capture_output=True,
         text=True,
@@ -125,6 +155,15 @@ def _lineas(ruta: str) -> list[str]:
 
 def _entorno_de_evaluar(entorno: dict[str, str]) -> dict[str, str]:
     return dict(linea.split("=", 1) for linea in _lineas(entorno["ENTORNO_EVALUACION"]) if "=" in linea)
+
+
+def _estado_de_la_evaluacion(entorno: dict[str, str]) -> str:
+    """El valor de `EVALUACION=` que el script escribe en el fichero de URL."""
+    return next(
+        linea.removeprefix("EVALUACION=")
+        for linea in Path(entorno["FICHERO_URLS"]).read_text(encoding="utf-8").splitlines()
+        if linea.startswith("EVALUACION=")
+    )
 
 
 def _se_ha_desplegado_algo_despues_de_la_puerta(entorno: dict[str, str]) -> bool:
@@ -186,8 +225,10 @@ def test_solo_evaluar_no_aplica_la_plantilla_ni_despliega_nada(entorno):
 
     assert resultado.returncode == 0, resultado.stderr
     assert "No se ha desplegado nada" in resultado.stderr
-    assert not any(linea.startswith("deployment group create") for linea in _lineas(entorno["REGISTRO_AZ"]))
     assert not _se_ha_desplegado_algo_despues_de_la_puerta(entorno)
+    # Lista cerrada de lo que el ensayo puede pedirle a az: cualquier otra orden es un fallo.
+    subcomandos = {" ".join(linea.split()[:3]) for linea in _lineas(entorno["REGISTRO_AZ"])}
+    assert subcomandos <= SUBCOMANDOS_AZ_DEL_ENSAYO, subcomandos - SUBCOMANDOS_AZ_DEL_ENSAYO
 
 
 def test_solo_evaluar_con_la_evaluacion_fallida_sale_con_error(entorno):
@@ -203,6 +244,9 @@ def test_saltar_la_evaluacion_avisa_y_no_llama_a_evaluar(entorno):
 
     assert "SALTAR_EVALUACION=1" in resultado.stderr
     assert "SIN la evaluación con el juez" in resultado.stderr
+    # El aviso sale al empezar y otra vez al llegar al paso de la evaluación.
+    assert resultado.stderr.count("SIN la evaluación con el juez") == 2
+    assert resultado.stderr.index("SIN la evaluación con el juez") < resultado.stderr.index("Comprobando")
     assert _lineas(entorno["REGISTRO_UV"]) == []
     assert any(linea.startswith("acr build ") for linea in _lineas(entorno["REGISTRO_AZ"]))
 
@@ -227,3 +271,59 @@ def test_sin_despliegue_del_juez_no_evalua_y_dice_que_aplique_la_plantilla(entor
     assert resultado.returncode != 0
     assert "plantilla sin el juez" in resultado.stderr
     assert _lineas(entorno["REGISTRO_UV"]) == []
+
+
+@pytest.mark.parametrize("variable", ["SOLO_EVALUAR", "SALTAR_EVALUACION"])
+@pytest.mark.parametrize("valor", ["true", "si", "yes"])
+def test_un_interruptor_con_un_valor_raro_aborta_sin_llamar_a_azure(entorno, variable, valor):
+    resultado = _subir(entorno, **{variable: valor})
+
+    assert resultado.returncode != 0
+    assert f"{variable}={valor} no vale" in resultado.stderr
+    assert _lineas(entorno["REGISTRO_AZ"]) == []
+    assert _lineas(entorno["REGISTRO_UV"]) == []
+
+
+@pytest.mark.parametrize("variable", ["SOLO_EVALUAR", "SALTAR_EVALUACION"])
+@pytest.mark.parametrize("valor", ["", "0"])
+def test_un_interruptor_vacio_o_a_cero_no_activa_nada(entorno, variable, valor):
+    resultado = _subir(entorno, **{variable: valor})
+
+    # Despliegue normal: la evaluación se hace y el az falso hace fallar la imagen.
+    assert "la evaluación pasa la puerta" in resultado.stderr
+    assert any(linea.startswith("acr build ") for linea in _lineas(entorno["REGISTRO_AZ"]))
+
+
+def test_saltar_la_evaluacion_deja_evaluacion_saltada_y_no_evalua(entorno):
+    resultado = _evaluar_y_escribir_urls(entorno, SALTAR_EVALUACION="1")
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert "SIN la evaluación con el juez" in resultado.stderr
+    assert _lineas(entorno["REGISTRO_UV"]) == []
+    assert _estado_de_la_evaluacion(entorno) == "saltada"
+
+
+@pytest.mark.parametrize(
+    ("modo", "estado"), [("bloqueante", "aprobada"), ("solo_informe", "aprobada_solo_informe")]
+)
+def test_el_estado_de_la_evaluacion_recoge_el_modo_del_juez(entorno, modo, estado):
+    resultado = _evaluar_y_escribir_urls(entorno, MODO_JUEZ=modo)
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert _estado_de_la_evaluacion(entorno) == estado
+
+
+def test_sin_modo_en_el_resultado_la_puerta_no_deja_pasar(entorno):
+    resultado = _evaluar_y_escribir_urls(entorno, MODO_JUEZ="otro")
+
+    assert resultado.returncode != 0
+    assert "no puedo leer el modo del juez" in resultado.stderr
+
+
+def test_la_evaluacion_usa_el_umbral_de_confianza_del_origen_env(entorno):
+    Path(entorno["ORIGEN_ENV"]).write_text(ENV_PRUEBA + "UMBRAL_CONFIANZA=0.97\n", encoding="utf-8")
+
+    resultado = _subir(entorno, SOLO_EVALUAR="1")
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert _entorno_de_evaluar(entorno)["UMBRAL_CONFIANZA"] == "0.97"

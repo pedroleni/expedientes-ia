@@ -57,3 +57,9 @@ def test_con_los_datos_reales_no_queda_ningun_nombre_de_parte():
     razon = ocultar_datos("Tecnoplaya Instalaciones S.L. demanda a Marítima Ribeira", nombres)
 
     assert "Tecnoplaya" not in razon and "Ribeira" not in razon
+
+
+def test_quita_los_caracteres_de_control_y_conserva_tabuladores_y_saltos_de_linea(tmp_path):
+    texto = "no da el n\x18amero\x13 de\x00 procedimiento\x7f:\tuno\ny dos\x0b\x1f."
+
+    assert ocultar_datos(texto, _nombres(tmp_path)) == "no da el namero de procedimiento:\tuno\ny dos."

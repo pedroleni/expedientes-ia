@@ -400,3 +400,17 @@ def test_leer_calibracion_trae_caso_etiqueta_y_marca_de_sintetico(tmp_path):
     assert pares[0].id == "x" and pares[0].sintetico is True
     assert pares[0].etiqueta.revisado_por_persona is False
     assert "[NIF]" in pares[0].caso.documento_texto
+
+
+def test_imprime_los_umbrales_que_se_aplican_en_una_linea(capsys):
+    ajustes = Ajustes(_env_file=None, juez_umbral_justificados=0.75, juez_min_pares=7, umbral_confianza=0.85)
+
+    evaluar._imprimir_umbrales(ajustes)
+
+    linea = capsys.readouterr().err.strip()
+    assert "\n" not in linea
+    assert "JUEZ_UMBRAL_JUSTIFICADOS=0.75" in linea
+    assert "JUEZ_MAX_DATOS_PERSONALES=0" in linea
+    assert "JUEZ_UMBRAL_CONCORDANCIA=0.8" in linea
+    assert "JUEZ_MIN_PARES=7" in linea
+    assert "UMBRAL_CONFIANZA=0.85" in linea

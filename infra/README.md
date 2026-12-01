@@ -44,7 +44,7 @@ Static Web Apps no existe en `swedencentral`. La única región europea que ofre
 
 El modelo de chat es `gpt-4.1-mini` porque el proponedor usa `temperature=0` y salida estructurada con JSON Schema. Los modelos de razonamiento de la familia GPT-5 no admiten esa temperatura.
 
-El juez, `gpt-4.1`, solo lo usa la evaluación que `azure-subir.sh` ejecuta antes de la fase 2; las apps no lo conocen. En `swedencentral` la suscripción tiene cuota `Standard` para `gpt-4.1` (50 000 tokens por minuto) y ninguna en `DataZoneStandard` ni en `GlobalStandard`: por eso es regional, como el chat. Se paga por token; la capacidad (30) solo limita el ritmo, y sobra para las 32 llamadas de una evaluación.
+El juez, `gpt-4.1`, solo lo usa la evaluación que `azure-subir.sh` ejecuta antes de la fase 2; las apps no lo conocen. En `swedencentral` la suscripción tiene cuota `Standard` para `gpt-4.1` (50 000 tokens por minuto) y ninguna en `DataZoneStandard` ni en `GlobalStandard`: por eso es regional, como el chat. Se paga por token; la capacidad (30) solo limita el ritmo, y el margen es justo: una evaluación hace unas 32 llamadas con unas 55 000 tokens de entrada (12 llamadas medidas en unos 26 s), así que una ráfaga puede superar los 30 000 TPM. El cliente reintenta; si se agotan los reintentos queda un `fallo_juez`, que en modo bloqueante para el despliegue (falla cerrado, pero de forma intermitente). Subir la capacidad a 50 cabe en la cuota.
 
 ### Configuración de las apps
 
@@ -76,13 +76,14 @@ Así la API y el worker le hablan por la URL interna. Desde fuera del entorno no
 6. Añade la URL de la web como redirect URI de la SPA `expedientes-web` en Entra ID. Las que ya hubiera, como `localhost`, se quedan.
 7. Construye la web con `VITE_API_URL` apuntando a la API. La sube con `@azure/static-web-apps-cli` y el token de despliegue de `az staticwebapp secrets list`.
 8. Carga los expedientes de demo desde este equipo con `python -m datos.generar --cargar`, usando `PROVEEDOR_IA=azure`. Para ello abre una regla temporal en el cortafuegos de Postgres para tu IP y la quita al acabar, también si algo falla. Los embeddings se generan con tu sesión de `az`: la plantilla te da el rol `Cognitive Services OpenAI User` sobre la cuenta. Con `CARGAR_DATOS=0` se salta este paso.
-9. Escribe las URL y el estado de la evaluación (`EVALUACION=aprobada` o `saltada`) en `infra/urls-despliegue.env`. Ese fichero no se versiona y no lleva secretos.
+9. Escribe las URL y el estado de la evaluación (`EVALUACION=aprobada`, `aprobada_solo_informe` si el juez solo informaba, o `saltada`) en `infra/urls-despliegue.env`. Ese fichero no se versiona y no lleva secretos.
 
 Variables opcionales: `GRUPO`, `UBICACION`, `UBICACION_POSTGRES`, `UBICACION_WEB`, `SUSCRIPCION`, `ORIGEN_ENV` y `CARGAR_DATOS`, y las de la puerta:
 
+- `SOLO_EVALUAR` y `SALTAR_EVALUACION` solo admiten vacío, `0` o `1`; con otro valor el script aborta al empezar.
 - `SOLO_EVALUAR=1`: ensayo. Evalúa contra la Azure OpenAI ya desplegada y termina, sin aplicar la plantilla ni desplegar nada. Sale con 0 si pasa la puerta.
-- `SALTAR_EVALUACION=1`: salida de emergencia. Despliega sin evaluar, avisa en rojo y lo deja escrito en `infra/urls-despliegue.env`.
-- `JUEZ_UMBRAL_JUSTIFICADOS`, `JUEZ_MAX_DATOS_PERSONALES`, `JUEZ_UMBRAL_CONCORDANCIA` y `JUEZ_MIN_PARES`: los umbrales de la puerta, que llegan tal cual a `evaluar.py`.
+- `SALTAR_EVALUACION=1`: salida de emergencia. Despliega sin evaluar, avisa en rojo (al empezar y al llegar a la evaluación) y lo deja escrito en `infra/urls-despliegue.env`.
+- `JUEZ_UMBRAL_JUSTIFICADOS`, `JUEZ_MAX_DATOS_PERSONALES`, `JUEZ_UMBRAL_CONCORDANCIA` y `JUEZ_MIN_PARES`: los umbrales de la puerta, que llegan tal cual a `evaluar.py` (también valen los de un `.env` en la raíz), que imprime al empezar los que aplica, con `UMBRAL_CONFIANZA` del `ORIGEN_ENV`.
 
 Si `az` o Python se cuelgan al conectar con Entra ID (una red que anuncia IPv6 y no lo enruta), se pone delante, en `PATH` y en `PYTHONPATH`, una carpeta con un `az` y un `sitecustomize.py` que fuercen IPv4.
 

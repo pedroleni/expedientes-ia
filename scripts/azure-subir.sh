@@ -48,8 +48,12 @@
 #                  sin aplicar la plantilla ni desplegar nada
 #   SALTAR_EVALUACION  1: despliega sin la evaluación (salida de emergencia). Avisa en rojo y
 #                  queda como EVALUACION=saltada en infra/urls-despliegue.env
+#                  SOLO_EVALUAR y SALTAR_EVALUACION solo admiten vacío, 0 o 1; cualquier otro valor
+#                  (true, si, yes…) aborta antes de llamar a Azure, para no desplegar sin querer
 #   JUEZ_UMBRAL_JUSTIFICADOS, JUEZ_MAX_DATOS_PERSONALES, JUEZ_UMBRAL_CONCORDANCIA y
-#   JUEZ_MIN_PARES umbrales de la puerta; evaluar.py los lee del entorno (ver .env.example)
+#   JUEZ_MIN_PARES umbrales de la puerta; evaluar.py los lee del entorno o del .env de la raíz
+#                  (ver .env.example) y imprime los que aplica. UMBRAL_CONFIANZA se toma del
+#                  mismo ORIGEN_ENV que usa el despliegue
 
 set -euo pipefail
 
@@ -67,7 +71,7 @@ DESPLIEGUE_OPENAI="openai"
 # La evaluación usa el Postgres local de Docker, en una base propia del modelo de Azure: sus
 # embeddings no se pueden mezclar con los de Ollama que usa expedientes_eval (make evals).
 URL_BASE_EVALUACION="postgresql://expedientes:expedientes@localhost:5433/expedientes_eval_azure"
-RESULTADO_EVALUACION="$RAIZ/evaluaciones/resultado-azure.json"
+RESULTADO_EVALUACION="${RESULTADO_EVALUACION:-$RAIZ/evaluaciones/resultado-azure.json}"
 ESTADO_EVALUACION="sin_evaluar"
 NOMBRE_IMAGEN="expedientes"
 REGLA_TEMPORAL="temporal-carga-datos"
@@ -280,6 +284,8 @@ exportar_entorno_azure_openai() {
 
 # --- Evaluación con el juez: la puerta antes de la fase 2 --------------------------------------
 
+AVISO_EVALUACION_SALTADA="AVISO: SALTAR_EVALUACION=1. Se despliega SIN la evaluación con el juez: nadie ha comprobado este código con el modelo de Azure."
+
 # avisar_en_rojo MENSAJE: un aviso que no debe pasar desapercibido (en rojo en una terminal).
 avisar_en_rojo() {
   if [ -t 2 ]; then
@@ -328,6 +334,12 @@ en_entorno_de_evaluacion() {
     GRUPO_MERCANTIL_ID="grupo-mercantil-eval"
     GRUPO_LABORAL_ID="grupo-laboral-eval"
     export DATABASE_URL GRUPO_MERCANTIL_ID GRUPO_LABORAL_ID
+    # El mismo umbral de confianza que el despliegue: el del ORIGEN_ENV, que la evaluación no
+    # debe leer de otro sitio. Si no se conoce, evaluar.py usa el de su configuración.
+    if [ -z "${UMBRAL_CONFIANZA:-}" ] && [ -f "$ORIGEN_ENV" ]; then
+      UMBRAL_CONFIANZA="$(leer_variable "$ORIGEN_ENV" UMBRAL_CONFIANZA)"
+    fi
+    if [ -n "${UMBRAL_CONFIANZA:-}" ]; then export UMBRAL_CONFIANZA; fi
     cd "$RAIZ/backend" && uv run --frozen "$@"
   )
 }
@@ -335,10 +347,10 @@ en_entorno_de_evaluacion() {
 # La puerta: evalúa el agente del código que se va a desplegar con la Azure OpenAI desplegada y
 # el juez. evaluar.py decide con su código de salida; si no es 0, no se despliega nada más.
 evaluar_antes_de_desplegar() {
-  local codigo=0 resultado="${RESULTADO_EVALUACION#"$RAIZ"/}"
+  local codigo=0 resultado="${RESULTADO_EVALUACION#"$RAIZ"/}" modo
   if [ "$SALTAR_EVALUACION" = "1" ]; then
     ESTADO_EVALUACION="saltada"
-    avisar_en_rojo "AVISO: SALTAR_EVALUACION=1. Se despliega SIN la evaluación con el juez: nadie ha comprobado este código con el modelo de Azure."
+    avisar_en_rojo "$AVISO_EVALUACION_SALTADA"
     return 0
   fi
   informar "  · modelo evaluado: $AZURE_OPENAI_DESPLIEGUE_CHAT; juez: $AZURE_OPENAI_DESPLIEGUE_JUEZ; base: Postgres local."
@@ -349,8 +361,14 @@ evaluar_antes_de_desplegar() {
   if [ "$codigo" -ne 0 ]; then
     abortar "la evaluación con el juez no pasa la puerta (evaluar.py ha salido con $codigo): no se despliega. El motivo está arriba, en la salida de evaluar.py. Salida de emergencia: SALTAR_EVALUACION=1."
   fi
-  ESTADO_EVALUACION="aprobada"
-  informar "  · la evaluación pasa la puerta; el detalle está en $resultado."
+  # El modo lo escribe evaluar.py en el resultado. Sin él no se sabe si la puerta bloqueaba: falla cerrada.
+  modo="$(jq -r '.juez.modo // empty' "$RESULTADO_EVALUACION" 2>/dev/null || true)"
+  case "$modo" in
+    bloqueante) ESTADO_EVALUACION="aprobada" ;;
+    solo_informe) ESTADO_EVALUACION="aprobada_solo_informe" ;;
+    *) abortar "no puedo leer el modo del juez en $resultado: no se despliega." ;;
+  esac
+  informar "  · la evaluación pasa la puerta ($modo); el detalle está en $resultado."
 }
 
 # --- Imagen -----------------------------------------------------------------------------------
@@ -515,9 +533,24 @@ ensayar_puerta() {
   informar "SOLO_EVALUAR=1: la evaluación pasa la puerta. No se ha desplegado nada."
 }
 
+# exigir_interruptor NOMBRE: el valor solo puede ser vacío, 0 o 1. Con «true» o «si» no se haría
+# lo que se pide (el ensayo o la salida de emergencia) y se desplegaría entero: falla cerrado.
+exigir_interruptor() {
+  case "${!1}" in
+    "" | 0 | 1) ;;
+    *) abortar "$1=${!1} no vale: solo se admite vacío, 0 o 1." ;;
+  esac
+}
+
 main() {
+  exigir_interruptor SOLO_EVALUAR
+  exigir_interruptor SALTAR_EVALUACION
   if [ "$SOLO_EVALUAR" = "1" ] && [ "$SALTAR_EVALUACION" = "1" ]; then
     abortar "SOLO_EVALUAR=1 y SALTAR_EVALUACION=1 se contradicen: el ensayo solo evalúa."
+  fi
+  # El aviso va también al principio: el despliegue dura minutos y se puede estar mirando otra cosa.
+  if [ "$SALTAR_EVALUACION" = "1" ]; then
+    avisar_en_rojo "$AVISO_EVALUACION_SALTADA"
   fi
   if [ "$SOLO_EVALUAR" = "1" ]; then
     ensayar_puerta
@@ -564,4 +597,7 @@ main() {
   fi
 }
 
-main "$@"
+# Con `source` (las pruebas) solo se cargan las funciones; ejecutado, arranca.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
