@@ -2,14 +2,12 @@ import express from "express";
 import type pg from "pg";
 import type { Ajustes } from "./config.js";
 import type { Embebedor } from "./dominio/embeddings.js";
-
-/** Función que valida un token de Entra y devuelve sus claims. La aporta la tarea de identidad. */
-export type Validador = (token: string) => Promise<Record<string, unknown>>;
+import type { ValidadorEntra } from "./identidad/validador.js";
 
 export interface Dependencias {
   ajustes: Ajustes;
   pool: pg.Pool;
-  validador?: Validador;
+  validador?: ValidadorEntra;
   embeber?: Embebedor;
 }
 
