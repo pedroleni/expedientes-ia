@@ -275,7 +275,7 @@ flowchart TD
 - **Umbrales.** Los de `evaluar.py`: `JUEZ_UMBRAL_JUSTIFICADOS` (sobre los justificados entre las
   propuestas validadas), `JUEZ_MAX_DATOS_PERSONALES` (entre todas), `JUEZ_UMBRAL_CONCORDANCIA` y
   `JUEZ_MIN_PARES`. Valen los del entorno y también los de un `.env` en la raíz del repositorio. La
-  evaluación usa además el `UMBRAL_CONFIANZA` del `ORIGEN_ENV` del despliegue, el mismo que reciben las
+  evaluación usa además el `UMBRAL_CONFIANZA` del `ORIGEN_ENV` del despliegue (0,9 si no lo define), el mismo que reciben las
   apps. `evaluar.py` imprime al empezar una línea con los cinco valores que aplica de verdad.
 - **Modo.** Mientras las etiquetas de calibración no las revise una persona, el juez está en modo
   `solo_informe`: avisa de lo que habría bloqueado, pero solo `validados_erroneos > 0` hace fallar la

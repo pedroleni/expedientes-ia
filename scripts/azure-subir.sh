@@ -72,6 +72,9 @@ DESPLIEGUE_OPENAI="openai"
 # embeddings no se pueden mezclar con los de Ollama que usa expedientes_eval (make evals).
 URL_BASE_EVALUACION="postgresql://expedientes:expedientes@localhost:5433/expedientes_eval_azure"
 RESULTADO_EVALUACION="${RESULTADO_EVALUACION:-$RAIZ/evaluaciones/resultado-azure.json}"
+# evaluar.py escribe desde backend/ y la puerta lee desde aquí: con una ruta relativa serían ficheros
+# distintos y se podría leer un resultado antiguo. Siempre absoluta.
+case "$RESULTADO_EVALUACION" in /*) ;; *) RESULTADO_EVALUACION="$PWD/$RESULTADO_EVALUACION" ;; esac
 ESTADO_EVALUACION="sin_evaluar"
 NOMBRE_IMAGEN="expedientes"
 REGLA_TEMPORAL="temporal-carga-datos"
@@ -104,6 +107,14 @@ trap 'exit 130' INT TERM
 
 # --- Configuración --------------------------------------------------------------------------
 
+# El umbral de confianza con el que se despliega: el de ORIGEN_ENV o, si no lo tiene, 0.9. La
+# evaluación usa el mismo, para no aprobar con un umbral y desplegar con otro.
+umbral_confianza_de_origen() {
+  local valor=""
+  if [ -f "$ORIGEN_ENV" ]; then valor="$(leer_variable "$ORIGEN_ENV" UMBRAL_CONFIANZA)"; fi
+  printf '%s\n' "${valor:-0.9}"
+}
+
 leer_entorno() {
   local clave
   [ -f "$ORIGEN_ENV" ] || abortar "no encuentro $ORIGEN_ENV (ejecuta antes scripts/entra-crear.sh)."
@@ -118,8 +129,7 @@ leer_entorno() {
   WEB_CLIENT_ID="$(leer_variable "$ORIGEN_ENV" WEB_CLIENT_ID)"
   GRUPO_MERCANTIL_ID="$(leer_variable "$ORIGEN_ENV" GRUPO_MERCANTIL_ID)"
   GRUPO_LABORAL_ID="$(leer_variable "$ORIGEN_ENV" GRUPO_LABORAL_ID)"
-  UMBRAL_CONFIANZA="$(leer_variable "$ORIGEN_ENV" UMBRAL_CONFIANZA)"
-  UMBRAL_CONFIANZA="${UMBRAL_CONFIANZA:-0.9}"
+  UMBRAL_CONFIANZA="$(umbral_confianza_de_origen)"
 
   PRINCIPAL_DESPLIEGUE="$(az ad signed-in-user show --query id -o tsv)"
   [ -n "$PRINCIPAL_DESPLIEGUE" ] || abortar "no he podido leer el id de tu usuario en Entra ID."
@@ -334,12 +344,10 @@ en_entorno_de_evaluacion() {
     GRUPO_MERCANTIL_ID="grupo-mercantil-eval"
     GRUPO_LABORAL_ID="grupo-laboral-eval"
     export DATABASE_URL GRUPO_MERCANTIL_ID GRUPO_LABORAL_ID
-    # El mismo umbral de confianza que el despliegue: el del ORIGEN_ENV, que la evaluación no
-    # debe leer de otro sitio. Si no se conoce, evaluar.py usa el de su configuración.
-    if [ -z "${UMBRAL_CONFIANZA:-}" ] && [ -f "$ORIGEN_ENV" ]; then
-      UMBRAL_CONFIANZA="$(leer_variable "$ORIGEN_ENV" UMBRAL_CONFIANZA)"
-    fi
-    if [ -n "${UMBRAL_CONFIANZA:-}" ]; then export UMBRAL_CONFIANZA; fi
+    # El mismo umbral de confianza que el despliegue, también en el ensayo: ni el heredado del
+    # entorno ni el del .env de la raíz.
+    UMBRAL_CONFIANZA="$(umbral_confianza_de_origen)"
+    export UMBRAL_CONFIANZA
     cd "$RAIZ/backend" && uv run --frozen "$@"
   )
 }

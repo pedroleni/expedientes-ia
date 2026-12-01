@@ -320,6 +320,46 @@ def test_sin_modo_en_el_resultado_la_puerta_no_deja_pasar(entorno):
     assert "no puedo leer el modo del juez" in resultado.stderr
 
 
+def test_el_umbral_heredado_del_entorno_no_gana_al_del_origen_env(entorno):
+    Path(entorno["ORIGEN_ENV"]).write_text(ENV_PRUEBA + "UMBRAL_CONFIANZA=0.97\n", encoding="utf-8")
+
+    resultado = _subir(entorno, SOLO_EVALUAR="1", UMBRAL_CONFIANZA="0.5")
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert _entorno_de_evaluar(entorno)["UMBRAL_CONFIANZA"] == "0.97"
+
+
+def test_sin_umbral_en_el_origen_env_la_evaluacion_usa_el_del_despliegue(entorno):
+    resultado = _subir(entorno, SOLO_EVALUAR="1", UMBRAL_CONFIANZA="0.5")
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert _entorno_de_evaluar(entorno)["UMBRAL_CONFIANZA"] == "0.9"
+
+
+def test_con_una_ruta_relativa_la_puerta_lee_el_resultado_que_acaba_de_escribirse(entorno, tmp_path):
+    # Un resultado antiguo que diría «bloqueante» donde la puerta lee si la ruta fuera relativa.
+    (tmp_path / "rancio.json").write_text('{"juez": {"modo": "bloqueante"}}', encoding="utf-8")
+
+    resultado = subprocess.run(
+        ["bash", str(SCRIPT)],
+        env={
+            **entorno,
+            "SOLO_EVALUAR": "1",
+            "RESULTADO_EVALUACION": "rancio.json",
+            "MODO_JUEZ": "solo_informe",
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=PLAZO_SEGUNDOS,
+        check=False,
+    )
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert f"--salida {tmp_path / 'rancio.json'}" in "\n".join(_lineas(entorno["REGISTRO_UV"]))
+    assert "pasa la puerta (solo_informe)" in resultado.stdout + resultado.stderr
+
+
 def test_la_evaluacion_usa_el_umbral_de_confianza_del_origen_env(entorno):
     Path(entorno["ORIGEN_ENV"]).write_text(ENV_PRUEBA + "UMBRAL_CONFIANZA=0.97\n", encoding="utf-8")
 
