@@ -20,6 +20,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
+from psycopg_pool import AsyncConnectionPool
 
 from expedientes.agente.extractores import (
     enmascarar_nifs,
@@ -44,6 +45,7 @@ from expedientes.agente.puertos import (
     Registro,
 )
 from expedientes.agente.validar import validar as validar_propuesta
+from expedientes.db import crear_pool_checkpointer
 
 logger = logging.getLogger(__name__)
 
@@ -355,14 +357,25 @@ async def reanudar(
     return await grafo.ainvoke(Command(resume=decision), config, context=Contexto(token_obo=token_obo))
 
 
-@asynccontextmanager
-async def abrir_checkpointer(url: str) -> AsyncIterator[AsyncPostgresSaver]:
-    """Checkpointer de Postgres listo para usar: crea sus tablas si faltan.
+async def preparar_checkpointer(pool: AsyncConnectionPool) -> AsyncPostgresSaver:
+    """Checkpointer de Postgres sobre un pool ya abierto; crea sus tablas si faltan.
 
+    El pool tiene que ir en autocommit y con filas como diccionarios (`crear_pool_checkpointer`).
+    Cada operación toma su propia conexión, así que las peticiones no se esperan unas a otras.
     Al leer un checkpoint solo se reconstruyen los tipos seguros de LangGraph y los del
     estado; cualquier otro se queda en datos planos.
     """
     serde = JsonPlusSerializer(allowed_msgpack_modules=TIPOS_DEL_ESTADO)
-    async with AsyncPostgresSaver.from_conn_string(url, serde=serde) as guardado:
-        await guardado.setup()
-        yield guardado
+    guardado = AsyncPostgresSaver(pool, serde=serde)
+    await guardado.setup()
+    return guardado
+
+
+@asynccontextmanager
+async def abrir_checkpointer(url: str) -> AsyncIterator[AsyncPostgresSaver]:
+    """Checkpointer listo para usar con un pool propio, que se cierra al salir."""
+    pool = await crear_pool_checkpointer(url)
+    try:
+        yield await preparar_checkpointer(pool)
+    finally:
+        await pool.close()

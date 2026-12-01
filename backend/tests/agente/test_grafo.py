@@ -9,125 +9,32 @@ import pytest
 from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
-from expedientes.agente.grafo import Contexto, Servicios, abrir_checkpointer, construir_grafo, reanudar
-from expedientes.agente.modelos import Candidato, Decision, Propuesta, PropuestaLLM, Tramo
+from expedientes.agente.grafo import Contexto, abrir_checkpointer, construir_grafo, reanudar
+from expedientes.agente.modelos import Decision, Propuesta, Tramo
 from expedientes.agente.puertos import ErrorLLM, PermisoDenegado
 from expedientes.registro import RegistroPostgres
+
+from .falsos import (
+    CITA,
+    FRAGMENTO,
+    NIF,
+    PROPUESTA_BUENA,
+    TEXTO,
+    TOKEN_AGENTE,
+    TOKEN_OBO,
+    GestorFalso,
+    ProponedorFalso,
+    servicios,
+)
 
 URL_TEST = os.environ.get(
     "DATABASE_URL_TEST",
     "postgresql://expedientes:expedientes@localhost:5433/expedientes_test",
 )
 
-TOKEN_AGENTE = "tok-agente-456"
-TOKEN_OBO = "tok-obo-123"
-NIF = "B12345674"
-CITA = "Procedimiento ordinario 214/2026"
-FRAGMENTO = "impago de tres facturas"
-TEXTO = (
-    "JUZGADO DE LO MERCANTIL NÚMERO 3 DE MADRID\n"
-    f"{CITA}\n"
-    f"Nordelia S.L., con CIF {NIF}, interpone demanda de reclamación de cantidad\n"
-    f"frente a Talleres Arganda S.A. por el {FRAGMENTO}.\n"
-)
 SECRETOS = [TOKEN_OBO, TOKEN_AGENTE, NIF, FRAGMENTO, TEXTO]
 
-EXPEDIENTES = [
-    Candidato(
-        id="EXP-001",
-        numero_procedimiento="214/2026",
-        titulo="Nordelia S.L. contra Talleres Arganda S.A.",
-        nifs=[NIF, "A58818501"],
-        grupo="grupo-mercantil",
-        puntuacion=0.0,
-    ),
-    Candidato(
-        id="EXP-002",
-        numero_procedimiento="215/2026",
-        titulo="Nordelia S.L. contra Hostelería Duero S.L.",
-        nifs=[NIF],
-        grupo="grupo-mercantil",
-        puntuacion=0.0,
-    ),
-]
-
-PROPUESTA_BUENA = PropuestaLLM(
-    expediente_id="EXP-001",
-    tipo_documento="demanda",
-    confianza=0.95,
-    motivo=f"Coinciden el número 214/2026 y el CIF {NIF}",
-    citas=[CITA],
-)
-
 APROBAR = {"accion": "aprobar", "decidido_por": "oid-ana"}
-
-
-class GestorFalso:
-    """Gestor documental en memoria que anota cada llamada y el token con que se hizo."""
-
-    def __init__(self, texto: str = TEXTO, denegar: frozenset[str] = frozenset(), sin_candidatos=False):
-        self.texto = texto
-        self.denegar = denegar
-        self.sin_candidatos = sin_candidatos
-        self.llamadas: list[tuple[str, str]] = []
-        self.archivados: list[dict] = []
-
-    async def leer_documento(self, documento_id, token):
-        self.llamadas.append(("leer_documento", token))
-        return {"documento_id": documento_id, "texto": self.texto, "numeros_procedimiento": [], "nifs": []}
-
-    async def buscar_expedientes(self, documento_id, numero, nifs, consulta, token):
-        self.llamadas.append(("buscar_expedientes", token))
-        if self.sin_candidatos:
-            return []
-        return [
-            EXPEDIENTES[0].model_copy(update={"puntuacion": 1.0}),
-            EXPEDIENTES[1].model_copy(update={"puntuacion": 0.74}),
-        ]
-
-    async def describir_expedientes(self, ids, token):
-        self.llamadas.append(("describir_expedientes", token))
-        return [e for e in EXPEDIENTES if e.id in ids]
-
-    async def archivar_documento(self, documento_id, expediente_id, tipo, token):
-        self.llamadas.append(("archivar_documento", token))
-        if token == TOKEN_AGENTE or expediente_id in self.denegar:
-            raise PermisoDenegado("archivar_documento")
-        self.archivados.append(
-            {"documento_id": documento_id, "expediente_id": expediente_id, "tipo": tipo, "token": token}
-        )
-        return {"archivado": True, "ya_estaba": False}
-
-
-class ProponedorFalso:
-    """Devuelve la propuesta configurada o lanza la excepción configurada."""
-
-    def __init__(self, respuesta: PropuestaLLM | Exception):
-        self.respuesta = respuesta
-        self.textos: list[str] = []
-        self.candidatos: list[list[Candidato]] = []
-
-    async def proponer(self, texto, candidatos):
-        self.textos.append(texto)
-        self.candidatos.append(candidatos)
-        if isinstance(self.respuesta, Exception):
-            raise self.respuesta
-        return self.respuesta
-
-
-class TokensFalsos:
-    def token_agente(self) -> str:
-        return TOKEN_AGENTE
-
-
-def servicios(pool, gestor, proponedor) -> Servicios:
-    return Servicios(
-        gestor=gestor,
-        proponedor=proponedor,
-        tokens=TokensFalsos(),
-        registro=RegistroPostgres(pool),
-        umbral=0.9,
-    )
 
 
 def nuevo_hilo() -> tuple[str, dict]:
