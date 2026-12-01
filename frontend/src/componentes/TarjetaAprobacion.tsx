@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { pedir } from "../api/cliente";
+import { ErrorApi, pedir } from "../api/cliente";
 import { esquemaDocumento, MOTIVOS, type Decision, type Documento } from "../api/esquemas";
 import { TextoResaltado } from "./TextoResaltado";
 
@@ -20,6 +20,12 @@ export function TarjetaAprobacion({ documento }: { documento: Documento }) {
     onSuccess: (nuevo) => {
       qc.setQueryData(["documento", documento.documento_id], nuevo);
       void qc.invalidateQueries({ queryKey: ["pendientes"] });
+    },
+    onError: (e) => {
+      if (e instanceof ErrorApi && e.estado === 409) {
+        void qc.invalidateQueries({ queryKey: ["documento", documento.documento_id] });
+        void qc.invalidateQueries({ queryKey: ["pendientes"] });
+      }
     },
   });
 

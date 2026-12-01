@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -43,11 +43,13 @@ beforeEach(() => {
 
 function pintar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const espia = vi.spyOn(qc, "invalidateQueries");
   render(
     <QueryClientProvider client={qc}>
       <TarjetaAprobacion documento={doc} />
     </QueryClientProvider>,
   );
+  return espia;
 }
 
 describe("TarjetaAprobacion", () => {
@@ -82,5 +84,19 @@ describe("TarjetaAprobacion", () => {
     await userEvent.type(screen.getByLabelText("Comentario del rechazo"), "No corresponde");
     await userEvent.click(screen.getByRole("button", { name: "Rechazar" }));
     await waitFor(() => expect(cuerpos).toEqual([{ accion: "rechazar", comentario: "No corresponde" }]));
+  });
+
+  it("conflicto_409_refresca_y_muestra_mensaje", async () => {
+    servidor.use(
+      http.post("http://localhost:3000/hilos/d1/decision", () =>
+        HttpResponse.json({ detail: "El documento ya no está pendiente" }, { status: 409 }),
+      ),
+    );
+    const espia = pintar();
+    await userEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("El documento ya no está pendiente");
+    const claves = espia.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(claves).toContain(JSON.stringify(["documento", "d1"]));
+    expect(claves).toContain(JSON.stringify(["pendientes"]));
   });
 });

@@ -25,4 +25,12 @@ async function arrancar() {
   );
 }
 
-void arrancar();
+arrancar().catch(() => {
+  const raiz = document.getElementById("raiz");
+  if (!raiz) return;
+  const aviso = document.createElement("p");
+  aviso.setAttribute("role", "alert");
+  aviso.className = "error";
+  aviso.textContent = "No se ha podido iniciar la sesión con Microsoft. Revisa la configuración y recarga.";
+  raiz.replaceChildren(aviso);
+});
