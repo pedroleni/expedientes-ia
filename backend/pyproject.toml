@@ -1,0 +1,51 @@
+[project]
+name = "expedientes"
+version = "0.1.0"
+description = "Archivo asistido de documentos con un agente de LangGraph, MCP y aprobación humana con Entra ID"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn[standard]>=0.34",
+    "python-multipart>=0.0.20",
+    "pydantic-settings>=2.6",
+    "psycopg[binary,pool]>=3.2",
+    "pgvector>=0.5",
+    "langgraph>=1.2,<2",
+    "langgraph-checkpoint-postgres>=3.2,<4",
+    "langchain-ollama>=1.2,<2",
+    "mcp>=2.3,<3",
+    "msal>=1.39",
+    "pyjwt[crypto]>=2.15",
+    "httpx>=0.28",
+    "pypdf>=7",
+    "fpdf2>=2.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.25",
+    "respx>=0.22",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/expedientes"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

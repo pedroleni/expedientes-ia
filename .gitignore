@@ -1,0 +1,23 @@
+# Entorno y secretos
+.env
+.env.local
+frontend/.env.local
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+frontend/dist/
+
+# PDF: solo se versionan los de datos de demo
+*.pdf
+!backend/datos/pdf/*.pdf
+
+# Herramientas locales
+.superpowers/
+.DS_Store
