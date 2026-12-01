@@ -142,21 +142,23 @@ Abre <http://localhost:5173>. Las credenciales de los usuarios de prueba (uno de
 otro del laboral) las deja `make entra` en un fichero local fuera del repositorio, con permisos 600. `make parar` detiene todo y
 `make entra-borrar` elimina lo creado en Entra ID.
 
-`make arrancar-ts` levanta la misma pila con el gestor documental en TypeScript (`gestor-ts/`) en lugar
-del de Python: mismo servicio, puerto 8001 y URL. `make parar` también lo detiene.
+`make arrancar-ts` levanta la misma pila con el gestor documental en TypeScript en lugar del de Python:
+mismo servicio, puerto 8001 y URL. `make parar` también lo detiene. El gestor TS es un repositorio aparte,
+`expedientes-gestor-ts`, que tiene que estar en la carpeta hermana de esta: `docker-compose.ts.yml`
+construye su imagen desde `../expedientes-gestor-ts`.
 
 ## Calidad
 
 - `make tests`: pytest del backend (con Postgres en Docker) y vitest del frontend.
-- `make tests-ts`: vitest del gestor TS y la prueba de interoperabilidad con el cliente MCP de Python.
+- `make tests-ts`: la prueba de interoperabilidad del cliente MCP de Python contra el gestor TS del
+  repositorio hermano. Las pruebas propias del gestor TS van en su repositorio (`npm run puerta`).
 - `make calidad`: la puerta (`scripts/clean_code.sh`): `ruff check`, `ruff format --check`, pytest,
-  y `tsc --noEmit`, ESLint y vitest del frontend y del gestor TS. Tiene que estar en verde antes de abrir
-  una PR.
+  y `tsc --noEmit`, ESLint y vitest del frontend. Tiene que estar en verde antes de abrir una PR.
 - `make evals`: lanza `backend/evaluar.py` contra los casos de `backend/datos/evaluacion.jsonl`, que
   indican, para cada PDF ficticio, el expediente esperado y si debe ir a revisión.
 - **CI** (`.github/workflows/ci.yml`): en cada PR y en `main`, lint, formato y pytest del backend con un
-  Postgres con pgvector, y tipos, lint, vitest y build del frontend y del gestor TS (este, con su propio
-  Postgres).
+  Postgres con pgvector, y tipos, lint, vitest y build del frontend. El gestor TS tiene su propia CI en
+  su repositorio.
 - **Agente de clean code.** Cada PR pasa por el agente `clean-code` (`.claude/agents/clean-code.md`),
   un agente de Claude Code que se ejecuta en local, sin claves de API, contra las normas de
   [`docs/clean-code.md`](docs/clean-code.md). Su veredicto va en la sección «Revisión clean code» de la

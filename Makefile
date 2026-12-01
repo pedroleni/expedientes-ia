@@ -3,7 +3,8 @@
 arrancar:
 	docker compose up -d --build
 
-# La misma pila con el gestor en TypeScript (gestor-ts/) en lugar del de Python. Se para con `make parar`.
+# La misma pila con el gestor en TypeScript en lugar del de Python. El gestor TS es otro repositorio,
+# expedientes-gestor-ts, en la carpeta hermana de esta. Se para con `make parar`.
 arrancar-ts:
 	docker compose -f docker-compose.yml -f docker-compose.ts.yml up -d --build
 
@@ -15,15 +16,16 @@ tests:
 	cd backend && uv run pytest -q
 	cd frontend && npm test -- --run
 
-# Tests del gestor TS y la prueba de interoperabilidad con el cliente Python, en su propia base de test.
+# La prueba de interoperabilidad: el cliente MCP de Python contra el servidor de pruebas del gestor TS
+# (repositorio hermano), en su propia base de test. Los tests propios del gestor TS van en su repositorio.
+GESTOR_TS = ../expedientes-gestor-ts
 URL_TEST_TS = postgresql://expedientes:expedientes@localhost:5433/expedientes_test_ts
 
 tests-ts:
 	docker compose up -d --wait postgres
 	bash scripts/base-test-ts.sh
-	test -d gestor-ts/node_modules || (cd gestor-ts && npm ci)
-	cd gestor-ts && DATABASE_URL_TEST=$(URL_TEST_TS) npx vitest run
-	cd backend && DATABASE_URL_TEST=$(URL_TEST_TS) uv run python ../gestor-ts/pruebas/interop_cliente_python.py
+	test -d $(GESTOR_TS)/node_modules || (cd $(GESTOR_TS) && npm ci)
+	cd backend && DATABASE_URL_TEST=$(URL_TEST_TS) uv run python pruebas_interop/interop_gestor_ts.py
 
 # Carga los expedientes de demo desde el host en el Postgres de Docker, con Ollama del host.
 datos:

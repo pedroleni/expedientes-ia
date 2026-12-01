@@ -15,7 +15,7 @@ contrato era realmente independiente de ella.
 
 ## Decisión
 
-- Se añade una segunda implementación del gestor en `gestor-ts/`, con Node y TypeScript, que cumple el
+- Se añade una segunda implementación del gestor, con Node y TypeScript, que cumple el
   **mismo contrato**: `GET /salud`, `POST /bandeja`, el servidor MCP en `/mcp` con sus cuatro herramientas,
   los mismos códigos de estado y los mismos textos de error de la bandeja y de las herramientas. Donde
   difiere, la de TypeScript es más estricta o solo cambia un texto que ningún cliente lee (ver la tabla de
@@ -26,19 +26,23 @@ contrato era realmente independiente de ella.
   coincidan con las de PyJWT. `ValidadorEntra` solo acepta RS256, exige las claims de Entra y comprueba
   emisor, audiencia, tenant y fechas con 60 segundos de margen. Los tokens de aplicación solo valen si
   los pidió la API.
-- Comparte con la implementación de Python la **base de datos y el esquema**
-  (`backend/sql/001_esquema.sql`), las variables de entorno y el cerrojo consultivo de arranque.
+- Vive en **su propio repositorio**, `expedientes-gestor-ts`, en la carpeta hermana de este. Es otro
+  sistema, en otro lenguaje, con su propia CI y su propia puerta; los dos repositorios solo comparten el
+  contrato: las herramientas MCP, `POST /bandeja`, el token de Entra ID y el esquema `gestor` de Postgres.
+- En local comparte con la implementación de Python la **base de datos**, las variables de entorno y el
+  cerrojo consultivo de arranque. Aplica su propio `sql/gestor.sql`, que es la parte del esquema `gestor`
+  de `backend/sql/001_esquema.sql`, con el mismo SQL idempotente.
 - El arranque (ajustes, esquema bajo el cerrojo y escucha) está en `arrancarGestor`
-  (`gestor-ts/src/arranque.ts`), que comparten el servidor de producción (`servidor.ts`) y el de pruebas
-  (`servidor-pruebas.ts`).
+  (`src/arranque.ts` de ese repositorio), que comparten el servidor de producción (`servidor.ts`) y el de
+  pruebas (`servidor-pruebas.ts`).
 - La extracción del texto de los PDF usa `unpdf`. Su paridad con `pypdf` se comprueba con un fichero
   generado por Python a partir de los 12 PDF de demostración: los números de procedimiento y los NIF
   tienen que ser exactamente los mismos, y el texto, el mismo salvo espacios.
-- Se prueba contra el cliente real del agente: `interop_cliente_python.py` usa el `ClienteGestorMCP` de
-  Python contra el servidor de pruebas de TypeScript, con 13 comprobaciones (las cuatro herramientas, los
-  permisos, un token no válido y una subida a `POST /bandeja` como la hace la API). Si falla, se corrige
-  el servidor, no el cliente. Las pruebas propias de `gestor-ts` (vitest) usan por defecto la base
-  `expedientes_test_ts`.
+- Se prueba contra el cliente real del agente: `backend/pruebas_interop/interop_gestor_ts.py` usa el
+  `ClienteGestorMCP` de Python contra el servidor de pruebas del repositorio del gestor TS, con 13
+  comprobaciones (las cuatro herramientas, los permisos, un token no válido y una subida a
+  `POST /bandeja` como la hace la API). Si falla, se corrige el servidor, no el cliente. Las pruebas
+  propias del gestor TS (vitest) están en su repositorio y usan por defecto la base `expedientes_test_ts`.
 - Se activa con `make arrancar-ts`. La implementación de Python sigue siendo la de por defecto.
 
 Las diferencias que quedan entre las dos implementaciones:
@@ -95,5 +99,7 @@ Negativas:
   con cualquier documento.
 - `paridad-pdf.json` es una fotografía de Python: hay que regenerarlo si cambian los PDF o el extractor.
 - El despliegue en Azure sigue usando el gestor de Python.
-- El gestor en TypeScript solo aplica `backend/sql/001_esquema.sql`; el de Python aplica en orden todos los
-  `backend/sql/*.sql`. Un segundo fichero de esquema habría que añadirlo también a `gestor-ts`.
+- El esquema `gestor` está escrito dos veces: en `backend/sql/001_esquema.sql` y en `sql/gestor.sql` del
+  repositorio del gestor TS. Un cambio en esas tablas hay que hacerlo en los dos ficheros.
+- En local, los dos repositorios comparten Postgres: el gestor TS no se puede arrancar con su propia
+  pila, y `docker-compose.ts.yml` espera encontrar su repositorio en la carpeta hermana.
