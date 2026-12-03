@@ -22,14 +22,14 @@ aprueba, corrige o rechaza con su propia identidad de Entra ID.
  │ React + MSAL       │───────────────▶│ API (FastAPI)        │
  │ (SPA, :5173)       │◀───────────────│ valida el JWT, :8010 │
  └─────────┬──────────┘                └───┬──────────────┬───┘
-           │ login                         │ OBO          │ encola / reanuda
-           ▼                               │ (aprobador)  ▼
+           │ login                         │ MCP y REST   │ encola / reanuda
+           ▼                               │ con el OBO   ▼
  ┌────────────────────┐                    │      ┌──────────────────────┐
  │ Entra ID           │◀───────────────────┼──────│ Worker (LangGraph)   │
  │ (tokens, grupos,   │  client credentials│      │ propone y valida     │
  │  roles)            │  (solo lectura)    │      └───────┬──────────────┘
- └────────────────────┘                    │              │ MCP
-                                           ▼              ▼
+ └────────────────────┘                    │              │ MCP con el token
+                                           ▼              ▼   del agente
                                    ┌──────────────────────────────┐
                                    │ Gestor documental (:8001)    │
                                    │ servidor MCP + bandeja REST  │
@@ -55,6 +55,14 @@ aprueba, corrige o rechaza con su propia identidad de Entra ID.
 | Agente | `backend/src/expedientes/agente/` | Grafo de LangGraph, validación determinista, extractores y cliente MCP. |
 | Gestor | `backend/src/expedientes/gestor/` | Gestor documental simulado: bandeja REST y servidor MCP con los permisos. |
 | Identidad | `backend/src/expedientes/identidad/` | Validación de tokens de Entra y obtención de tokens de aplicación y OBO con MSAL. |
+
+**Dónde está el MCP.** El servidor MCP vive dentro del gestor documental, en `/mcp`, y publica cuatro
+herramientas: `leer_documento`, `buscar_expedientes`, `describir_expedientes` y `archivar_documento`. Hay
+dos clientes: el worker, que lee y busca con el token del agente (solo lectura), y la API, que lee y
+archiva con el OBO de la persona. Las herramientas las llaman los nodos del grafo, no el modelo: el
+modelo solo recibe el texto y los candidatos y devuelve una propuesta. Subir el PDF va por REST
+(`POST /bandeja`), no por MCP. Más en
+[Arquitectura: dónde está el MCP y qué hace](docs/02-arquitectura.md#dónde-está-el-mcp-y-qué-hace).
 
 ## El recorrido del token
 

@@ -1,9 +1,9 @@
 # 2. Arquitectura
 
 Este apartado presenta las piezas del sistema, qué hace cada una, cómo se hablan y con qué identidad.
-También explica dónde se ejecuta el grafo, cómo se reparte la base de datos, en qué se diferencian el
-entorno local y el de Azure, y cómo está organizado el repositorio. Cada pieza tiene después su
-apartado propio.
+También explica dónde está el MCP y qué papel tiene, dónde se ejecuta el grafo, cómo se reparte la base
+de datos, en qué se diferencian el entorno local y el de Azure, y cómo está organizado el repositorio.
+Cada pieza tiene después su apartado propio.
 
 ## Vista general
 
@@ -13,22 +13,34 @@ Las piezas y por dónde pasan los datos:
 flowchart TB
     persona(["Persona<br/>Ana o Luis"])
     web["Web<br/>React + MSAL"]
-    api["API<br/>FastAPI"]
-    worker["Worker<br/>grafo de LangGraph"]
-    gestor["Gestor documental<br/>servidor MCP + bandeja REST"]
+    api["API<br/>FastAPI<br/>con cliente MCP"]
+    worker["Worker<br/>grafo de LangGraph<br/>con cliente MCP"]
+
+    subgraph gestor["Gestor documental, puerto 8001"]
+        bandeja["Bandeja REST<br/>POST /bandeja"]
+        mcp["Servidor MCP<br/>ruta /mcp<br/>4 herramientas"]
+    end
+
     db[("PostgreSQL 17 + pgvector")]
     llm["Modelo de lenguaje<br/>y embeddings"]
 
     persona --> web
     web -->|"HTTPS"| api
-    api -->|"MCP y REST"| gestor
-    worker -->|"MCP"| gestor
+    api -->|"REST: sube el PDF"| bandeja
+    api ==>|"MCP: lee, describe<br/>y archiva"| mcp
+    worker ==>|"MCP: lee, busca<br/>y describe"| mcp
     api -->|"esquema app<br/>y checkpoints"| db
     worker -->|"cola, hilos<br/>y checkpoints"| db
-    gestor -->|"esquema gestor"| db
+    bandeja -->|"esquema gestor"| db
+    mcp -->|"esquema gestor"| db
     worker -->|"propuesta"| llm
-    gestor -->|"embedding<br/>de la consulta"| llm
+    mcp -->|"embedding<br/>de la consulta"| llm
 ```
+
+Las flechas gruesas son llamadas MCP. El **servidor MCP** vive dentro del gestor documental, y los
+**clientes MCP** están en la API y en el worker. Es la única puerta por la que el agente llega a los
+documentos: nunca consulta las tablas del gestor. Qué herramienta se llama en cada momento, y quién
+la llama, está en [Dónde está el MCP y qué hace](#dónde-está-el-mcp-y-qué-hace).
 
 Y qué token pide cada una a Entra ID y con cuál llama a la siguiente:
 
@@ -45,10 +57,10 @@ sequenceDiagram
     W->>A: petición con el token de Ana
     A->>E: 2 On-Behalf-Of con el token de Ana
     E-->>A: token de Ana, aud gestor, scp Documentos.Gestionar
-    A->>G: MCP o REST con el OBO de Ana
+    A->>G: REST para subir el PDF, MCP para leer y archivar, con el OBO de Ana
     K->>E: 3 client credentials
     E-->>K: token del agente, aud gestor, rol Documentos.Leer
-    K->>G: MCP con el token del agente
+    K->>G: MCP para leer y buscar, con el token del agente
 ```
 
 Hay cinco procesos. Los tres del backend (API, worker y gestor) salen de la **misma imagen de
@@ -90,6 +102,101 @@ volumen de un despacho basta, y evita añadir otra pieza que desplegar y vigilar
 La web tampoco recibe notificaciones: la bandeja se refresca cada 5 segundos y la tarjeta de un
 documento que se está procesando, cada 2.
 
+## Dónde está el MCP y qué hace
+
+**MCP** (Model Context Protocol) es un protocolo estándar para que un agente use las operaciones de otro
+sistema como herramientas. El servidor publica una lista de herramientas, cada una con su nombre y el
+esquema de sus argumentos y de su respuesta, y el cliente las llama por HTTP. Aquí hay **un servidor y
+dos clientes**:
+
+| Pieza MCP | Dónde está | Qué hace |
+| --- | --- | --- |
+| **Servidor MCP** | Dentro del gestor documental, en la ruta `/mcp` ([`gestor/servidor_mcp.py`](../backend/src/expedientes/gestor/servidor_mcp.py)). | Publica cuatro herramientas: `leer_documento`, `buscar_expedientes`, `describir_expedientes` y `archivar_documento`. En cada llamada valida el token, averigua quién llama y aplica los permisos por grupo antes de tocar la base. |
+| **Cliente MCP del worker** | Dentro del worker, al servicio de los nodos del grafo ([`agente/cliente_gestor.py`](../backend/src/expedientes/agente/cliente_gestor.py)). | Lee el documento, busca candidatos y los describe, siempre con el token del agente, que es de solo lectura. |
+| **Cliente MCP de la API** | Dentro de la API. Es la misma clase, `ClienteGestorMCP`. | Lee el documento y describe los candidatos para enseñar la tarjeta, y archiva cuando alguien decide, siempre con el OBO de esa persona. |
+
+```mermaid
+flowchart LR
+    subgraph worker["Worker"]
+        nodos["Nodos del grafo<br/>leer, buscar,<br/>proponer y validar"]
+        cw["Cliente MCP"]
+        nodos --> cw
+    end
+
+    subgraph api["API"]
+        rutas["Tarjeta del documento<br/>y nodo archivar_con_obo"]
+        ca["Cliente MCP"]
+        rutas --> ca
+    end
+
+    subgraph gestor["Gestor documental"]
+        srv{"Servidor MCP /mcp<br/>valida el token<br/>y decide quién llama"}
+        h1["leer_documento"]
+        h2["buscar_expedientes"]
+        h3["describir_expedientes"]
+        h4["archivar_documento"]
+    end
+
+    pg[("Postgres<br/>esquema gestor")]
+
+    cw ==>|"token del agente<br/>Documentos.Leer"| srv
+    ca ==>|"OBO de la persona<br/>Documentos.Gestionar"| srv
+    srv -->|"agente o persona"| h1
+    srv -->|"solo el agente"| h2
+    srv -->|"agente o persona"| h3
+    srv -->|"solo una persona"| h4
+    h1 --> pg
+    h2 --> pg
+    h3 --> pg
+    h4 --> pg
+```
+
+Cuándo se llama a cada herramienta:
+
+| Momento | Proceso | Herramientas MCP | Con qué token |
+| --- | --- | --- | --- |
+| Nodo `leer_documento` | Worker | `leer_documento` | El del agente |
+| Nodo `buscar_candidatos` | Worker | `leer_documento` y `buscar_expedientes` | El del agente |
+| Nodos `proponer` y `validar` | Worker | `leer_documento` y `describir_expedientes` | El del agente |
+| Abrir la tarjeta de un documento | API | `leer_documento` y `describir_expedientes` | El OBO de quien la abre |
+| Nodo `archivar_con_obo`, al aprobar o corregir | API | `archivar_documento` | El OBO de quien decide |
+
+Varios nodos vuelven a pedir el documento porque el estado del grafo no guarda su texto: cada nodo lo
+lee del gestor cuando lo necesita. Subir el PDF no pasa por MCP: la API lo envía a la bandeja REST
+(`POST /bandeja`).
+
+> [!IMPORTANT]
+> **El modelo de lenguaje no llama a MCP.** Las herramientas las llama el código de los nodos del grafo,
+> siempre en el mismo orden. El modelo solo recibe el texto, con los NIF enmascarados, y los candidatos
+> que ya trajo MCP, y devuelve una propuesta en JSON. Por eso una instrucción oculta en un PDF no puede
+> hacer que el agente archive: el modelo no tiene herramientas, y el token del agente no permite
+> `archivar_documento`.
+
+Así es una llamada, por ejemplo la búsqueda de candidatos:
+
+```mermaid
+sequenceDiagram
+    participant N as Nodo buscar_candidatos
+    participant C as Cliente MCP
+    participant S as Servidor MCP del gestor
+    participant DB as Postgres
+
+    N->>C: buscar_expedientes con el token del agente
+    C->>S: abre una conexión a /mcp con Authorization Bearer
+    S->>S: VerificadorEntra valida el token, si no vale responde 401
+    S->>S: ¿quién llama? aplicación con Documentos.Leer, es el agente
+    S->>DB: busca solo en los grupos guardados con el documento
+    DB-->>S: hasta 5 candidatos
+    S-->>C: resultado estructurado, o permiso_denegado sin datos
+    C-->>N: lista de candidatos, o PermisoDenegado
+    Note over C,S: el cliente cierra la conexión, y el token<br/>solo ha vivido en su cabecera
+```
+
+Se usa MCP, y no SQL ni una API REST a medida, porque el gestor hace de sistema externo: el agente no ve
+sus tablas, solo herramientas descritas que cualquier cliente MCP entiende, y los permisos los aplica el
+gestor, no el agente (ADR [0004](adr/0004-mcp-con-permisos-en-el-gestor.md)). Los argumentos, permisos y
+errores de cada herramienta están en [El gestor documental y el servidor MCP](07-gestor-documental-y-mcp.md).
+
 ## Dónde se ejecuta el grafo
 
 El grafo de LangGraph se ejecuta en **dos procesos distintos**, según el momento. Los dos comparten el
@@ -103,13 +210,13 @@ sequenceDiagram
     participant G as Gestor
 
     W->>DB: toma el trabajo de la cola
-    W->>G: leer, buscar y describir con el token del agente
+    W->>G: MCP leer_documento, buscar_expedientes y describir_expedientes, con el token del agente
     Note over W: leer_documento, buscar_candidatos,<br/>proponer, validar, preparar_revision
     W->>DB: checkpoint y hilo en pendiente_revision
     Note over W,DB: revision_humana llama a interrupt()<br/>y el worker queda libre
     API->>DB: reserva el hilo con un UPDATE atómico
     API->>API: reanuda con Command(resume) y el OBO en el contexto
-    API->>G: si aprueba o corrige, archivar_documento con el OBO de quien decide
+    API->>G: si aprueba o corrige, MCP archivar_documento con el OBO de quien decide
     API->>DB: checkpoint final, hilo cerrado y auditoría
 ```
 
@@ -182,8 +289,8 @@ flowchart TB
         l_pg[("postgres :5433")]
         l_ollama["Ollama en el host :11434<br/>qwen2.5:7b y nomic-embed-text"]
         l_web --> l_api
-        l_api --> l_gestor
-        l_worker --> l_gestor
+        l_api -->|"MCP y REST"| l_gestor
+        l_worker -->|"MCP"| l_gestor
         l_api --> l_pg
         l_worker --> l_pg
         l_gestor --> l_pg
@@ -201,8 +308,8 @@ flowchart TB
         a_kv["Key Vault"]
         a_id["Identidad gestionada"]
         a_web --> a_api
-        a_api --> a_gestor
-        a_worker --> a_gestor
+        a_api -->|"MCP y REST"| a_gestor
+        a_worker -->|"MCP"| a_gestor
         a_api --> a_pg
         a_worker --> a_pg
         a_gestor --> a_pg

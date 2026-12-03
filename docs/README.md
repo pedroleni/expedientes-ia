@@ -42,7 +42,7 @@ flowchart LR
 | # | Apartado | De qué trata |
 | --- | --- | --- |
 | 1 | [Visión general](01-vision-general.md) | El problema, la idea central, qué se ve desde fuera, el alcance y el stack. |
-| 2 | [Arquitectura](02-arquitectura.md) | Las piezas, cómo se comunican y con qué identidad, dónde se ejecuta el grafo, los datos, local frente a Azure y la estructura del repositorio. |
+| 2 | [Arquitectura](02-arquitectura.md) | Las piezas, cómo se comunican y con qué identidad, dónde está el MCP y qué hace, dónde se ejecuta el grafo, los datos, local frente a Azure y la estructura del repositorio. |
 | 3 | [Funcionamiento paso a paso](03-funcionamiento-paso-a-paso.md) | El recorrido de un documento desde la subida hasta el archivo, los casos de demostración y qué pasa cuando algo falla. |
 | 4 | [El agente: LangGraph y la pausa humana](04-agente-langgraph.md) | El grafo, su estado, cada nodo, el proponedor, `interrupt()` y la reanudación, el checkpointer y el worker. |
 | 5 | [Validación determinista y evaluación](05-validacion-y-evaluacion.md) | Las reglas que comprueban al modelo, la detección de instrucciones ocultas y las métricas de la evaluación. |
